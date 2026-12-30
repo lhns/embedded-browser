@@ -261,6 +261,35 @@ fn data_attribute_and_style_writes_keep_the_old_value() {
 }
 
 #[test]
+fn inline_style_writes_update_the_style_attribute() {
+    recording("<p id=a></p><p id=b style='width:1px'></p>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        let b = d.element_by_id("b").unwrap();
+        assert_eq!(d.attr(a, "style"), None);
+        d.set_style_property(a, "color", "red");
+        assert_eq!(d.attr(a, "style").as_deref(), Some("color: red;"));
+        assert_eq!(d.attrs(a)[1], ("style".to_owned(), "color: red;".to_owned()));
+        assert_eq!(d.attr_count(a), 2);
+        assert_eq!(d.attr_at(a, 1).unwrap().1, "color: red;");
+        assert_eq!(d.outer_html(a), "<p id=\"a\" style=\"color: red;\" />");
+        // The attribute the parser made stays as written until the block changes.
+        assert_eq!(d.attr(b, "style").as_deref(), Some("width:1px"));
+        d.set_style_property(b, "color", "red");
+        assert_eq!(d.attr(b, "style").as_deref(), Some("width: 1px; color: red;"));
+        // Removing the last property leaves an empty attribute; a no-op leaves it alone.
+        d.remove_style_property(a, "width");
+        assert_eq!(d.attr(a, "style").as_deref(), Some("color: red;"));
+        d.remove_style_property(a, "color");
+        assert_eq!(d.attr(a, "style").as_deref(), Some(""));
+        assert_eq!(d.attr_count(a), 2);
+        // A clone carries the current text.
+        d.set_style_property(a, "color", "blue");
+        let c = d.clone_node(a, false).unwrap();
+        assert_eq!(d.attr(c, "style").as_deref(), Some("color: blue;"));
+    });
+}
+
+#[test]
 fn the_log_has_a_cap_and_counts_what_it_dropped() {
     recording("<p id=a></p>", |d| {
         let a = d.element_by_id("a").unwrap();

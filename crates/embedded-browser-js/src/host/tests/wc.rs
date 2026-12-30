@@ -811,12 +811,40 @@ mod review {
           e.style.cssText = 'height: 2px';
           e.style.cssText = 'width: 1px';
         </script>");
-        // Writes of single properties do not react: the attribute is stale until read as text.
         assert_eq!(
             lines,
             [
                 "cb style null height: 2px",
                 "cb style height: 2px width: 1px"
+            ]
+        );
+    }
+
+    #[test]
+    fn style_property_writes_reach_attribute_changed_callback() {
+        let (_, lines) = run("<script>
+          class S extends HTMLElement { static get observedAttributes() { return ['style']; }
+            attributeChangedCallback(n, o, v) { console.log('cb', n, o, v); } }
+          customElements.define('x-s', S);
+          const e = document.createElement('x-s'); document.body.appendChild(e);
+          e.style.color = 'red';
+          e.style.setProperty('width', '1px');
+          e.style.backgroundColor = 'blue';
+          e.style.removeProperty('width');
+          e.style.removeProperty('width');
+          e.style.color = 'red';
+          delete e.style.color;
+          e.style.removeProperty('background-color');
+        </script>");
+        assert_eq!(
+            lines,
+            [
+                "cb style null color: red;",
+                "cb style color: red; color: red; width: 1px;",
+                "cb style color: red; width: 1px; color: red; width: 1px; background-color: blue;",
+                "cb style color: red; width: 1px; background-color: blue; color: red; background-color: blue;",
+                "cb style color: red; background-color: blue; background-color: blue;",
+                "cb style background-color: blue; ",
             ]
         );
     }

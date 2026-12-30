@@ -581,3 +581,37 @@ fn class_list_add_and_remove_rewrite_the_attribute() {
         p.lines()
     );
 }
+
+#[test]
+fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
+    let p = Page::open(
+        "<div id=d><p id=p>x</p></div><script>
+           const p = document.getElementById('p'), d = document.getElementById('d');
+           console.log(p.getAttribute('style'), p.hasAttribute('style'));
+           p.style.color = 'red';
+           console.log(p.getAttribute('style'), p.attributes.length, p.attributes[0].name, p.attributes.style.value);
+           p.style.backgroundColor = 'blue';
+           p.style.setProperty('width', '1px');
+           console.log(p.getAttribute('style'));
+           console.log(d.innerHTML, '|', p.outerHTML);
+           console.log(p.cloneNode().getAttribute('style'), p.getAttributeNames().join());
+           console.log(document.querySelector('[style*=\"width\"]') === p);
+           p.style.removeProperty('width'); p.style.removeProperty('background-color'); p.style.removeProperty('color');
+           console.log(JSON.stringify(p.getAttribute('style')), p.hasAttribute('style'), d.innerHTML);
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "null false",
+            "color: red; 1 style color: red;",
+            "color: red; background-color: blue; width: 1px;",
+            "<p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p> | <p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p>",
+            "color: red; background-color: blue; width: 1px; id,style",
+            "true",
+            "\"\" true <p id=\"p\" style=\"\">x</p>",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

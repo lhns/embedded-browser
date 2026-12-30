@@ -797,13 +797,15 @@ pub(crate) fn watch(
     }))
 }
 
-pub(crate) fn changed(ctx: &Ctx, s: &Rc<Shared>, note: AttrNote) -> Result<()> {
+/// Queues `attributeChangedCallback` for the write noted before; `unless_same` skips a write
+/// that left the value as it was.
+pub(crate) fn changed(ctx: &Ctx, s: &Rc<Shared>, note: AttrNote, unless_same: bool) -> Result<()> {
     let Some(w) = node::known(ctx, s, note.node) else {
         return Ok(());
     };
     let new = cx(ctx, s, |cx| cx.dom.attr(note.node, &note.name))?;
     // Removing an attribute that was not there changes nothing.
-    if note.old.is_none() && new.is_none() {
+    if note.old.is_none() && new.is_none() || unless_same && note.old == new {
         return Ok(());
     }
     let opt = |v: Option<String>| match v {

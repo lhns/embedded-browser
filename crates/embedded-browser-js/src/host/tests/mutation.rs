@@ -143,6 +143,32 @@ fn character_data_and_attribute_writes_make_records_with_old_values() {
 }
 
 #[test]
+fn style_property_writes_record_the_serialised_attribute_as_old_value() {
+    // The parsed attribute is the old value of the first write; later ones see the block's text.
+    let mut p = Page::open(
+        "<body><p id=b style='width:1px'>t</p><i id=c></i>
+         <script>
+           globalThis.out = [];
+           new MutationObserver(rs => rs.forEach(r => out.push(r.attributeName + '=' + r.oldValue)))
+             .observe(document.body, { attributes: true, attributeOldValue: true, subtree: true });
+         </script></body>",
+    );
+    let got = p.run(
+        "const b = document.getElementById('b');
+         b.style.color = 'red'; b.style.removeProperty('width'); b.style.removeProperty('color');
+         b.style.removeProperty('color');
+         document.getElementById('c').style.setProperty('height', '2px');
+         Promise.resolve().then(() => console.log(out.join(' | ')));",
+    );
+    assert_eq!(
+        got,
+        ["style=width:1px | style=width: 1px; color: red; | style=color: red; | style=null"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
 fn the_options_choose_what_is_reported() {
     // No oldValue unless asked.
     assert_eq!(

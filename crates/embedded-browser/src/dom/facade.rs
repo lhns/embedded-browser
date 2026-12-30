@@ -611,15 +611,6 @@ impl DomFacade<'_> {
         })
     }
 
-    /// The attribute `style` as an observer sees it: the inline style's text if it has
-    /// declarations (the attribute is not rewritten by property writes), else the attribute.
-    fn style_attr(&self, node: NodeHandle) -> Option<String> {
-        match self.style_block(node, |_| ()) {
-            Some(()) => Some(self.style_text(node)),
-            None => self.attr(node, "style"),
-        }
-    }
-
     /// A script element JS created becomes ready to run once it is connected and has a `src`
     /// or text (HTML's "prepare the script element"), once.
     #[cfg(feature = "js-modules")]
@@ -1315,10 +1306,7 @@ impl Dom for DomFacade<'_> {
             return Ok(());
         }
         let id = id_of(node);
-        let was = self.st.recording.then(|| match name {
-            "style" => self.style_attr(node),
-            _ => self.attr(node, name),
-        });
+        let was = self.st.recording.then(|| self.attr(node, name));
         let old = self.attr(node, name).map(|v| v.len() + name.len());
         // A new attribute on a detached element may grow its attribute vector, which its
         // charge holds (`cost::detached_cost`); laid-out elements' weights include theirs.
@@ -1371,10 +1359,6 @@ impl Dom for DomFacade<'_> {
         };
         let id = id_of(node);
         let _ = self.charge_written(id, old.len() + name.len(), 0);
-        let old = match (self.st.recording, name) {
-            (true, "style") => self.style_attr(node).unwrap_or(old),
-            _ => old,
-        };
         // Without a `type` an `input` is a text field: its editor lays out after the next
         // check, which counts it; until then the bound holds it (a removal is not refused).
         if self.connected(id) {
@@ -1727,24 +1711,22 @@ impl Dom for DomFacade<'_> {
         {
             return;
         }
-        let before = self.style_text(node).len();
-        let was = self.st.recording.then(|| self.style_attr(node));
+        let before = self.style_text(node);
+        let was = self.st.recording.then(|| self.attr(node, "style"));
         self.doc
             .mutate()
             .set_style_property(id_of(node), name, value);
-        self.account_style(node, before);
-        self.record_style(node, was);
+        self.style_written(node, &before, was);
     }
 
     fn remove_style_property(&mut self, node: NodeHandle, name: &str) {
         if self.element(node).is_none() {
             return;
         }
-        let before = self.style_text(node).len();
-        let was = self.st.recording.then(|| self.style_attr(node));
+        let before = self.style_text(node);
+        let was = self.st.recording.then(|| self.attr(node, "style"));
         self.doc.mutate().remove_style_property(id_of(node), name);
-        self.account_style(node, before);
-        self.record_style(node, was);
+        self.style_written(node, &before, was);
     }
 
     fn style_text(&self, node: NodeHandle) -> String {
@@ -2505,23 +2487,38 @@ impl DomFacade<'_> {
 }
 
 impl DomFacade<'_> {
-    /// Charge an inline style change by its serialised length against `before`. Its room was
-    /// checked against the property's bytes.
-    fn account_style(&mut self, node: NodeHandle, before: usize) {
-        let after = self.style_text(node).len();
+    /// After a write to the inline style's declarations (`before` is their text): if they
+    /// changed, the `style` attribute takes their text (CSSOM's "update style attribute"; the
+    /// engine updates only the block) and the change is logged with the attribute's old value;
+    /// the change is charged by the serialised length either way. The charge's room was checked
+    /// against the property's bytes.
+    fn style_written(&mut self, node: NodeHandle, before: &str, was: Option<Option<String>>) {
+        let after = self.style_text(node);
         let id = id_of(node);
+        let changed = after != before;
+        if changed {
+            let q = self.attr_qual(node, "style");
+            let growth = match self.attr(node, "style") {
+                None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
+                _ => 0,
+            };
+            if let Some(e) = self
+                .doc
+                .get_node_mut(id)
+                .and_then(|n| n.element_data_mut())
+            {
+                e.attrs.set(q, &after);
+            }
+            if growth > 0 {
+                self.st.detached += growth;
+                self.sync();
+            }
+        }
         let room = std::mem::replace(&mut self.st.room, usize::MAX);
-        let _ = self.charge_written(id, before, after);
+        let _ = self.charge_written(id, before.len(), after.len());
         self.st.room = room;
         self.st.touch();
-    }
-
-    /// Logs a change of the inline style, if it changed the style (a rejected value or a
-    /// property that was not there changes nothing).
-    fn record_style(&mut self, node: NodeHandle, was: Option<Option<String>>) {
-        if let Some(old_value) = was
-            && self.style_attr(node) != old_value
-        {
+        if changed && let Some(old_value) = was {
             self.st.record(Mutation::Attributes {
                 target: node,
                 name: "style".to_owned(),
