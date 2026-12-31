@@ -287,7 +287,7 @@ pub(super) struct StyleChange {
 }
 
 impl DomFacade<'_> {
-    /// Room for the sheets of the connected `<style>`s a write changes (or connects): refused
+    /// Room for the sheets of the `<style>`s a write changes (or connects): refused
     /// past the room as a constructed sheet's `replaceSync` is. Returns what to record once the
     /// write is done (`style_charged`): the element, the parse's charge for it, its new charge.
     pub(super) fn style_room(
@@ -297,12 +297,11 @@ impl DomFacade<'_> {
         let mut plan = Vec::new();
         let mut grow = 0;
         for c in changes {
-            if !c.joining && !self.connected(c.id) {
-                continue;
-            }
+            // Blitz parses a `<style>`'s sheet when its text changes, connected or not (a
+            // detached one's is turned off, not dropped): a detached `<style>` holds it too.
             let (base, old) = match self.st.styles.get(&c.id) {
                 Some(&e) => e,
-                None if c.joining => (0, 0),
+                None if c.joining || !self.connected(c.id) => (0, 0),
                 // A parsed `<style>`: the engine's rules hold its sheet.
                 None => {
                     let now =

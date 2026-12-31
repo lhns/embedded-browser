@@ -202,7 +202,7 @@ pub(crate) struct DomState {
     /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
     pub cssom: std::collections::BTreeMap<NodeId, Owner>,
     pub cssom_bytes: usize,
-    /// The sheets of connected `<style>`s a script wrote or connected (`charge.rs`,
+    /// The sheets of the `<style>`s a script wrote or connected (`charge.rs`,
     /// `style_charges`), by element: what the parse charged for it (a parsed `<style>`'s sheet is
     /// in the engine's rules) and what it holds now; `style_bytes` is the sum beyond the former.
     pub styles: std::collections::HashMap<NodeId, (usize, usize)>,
@@ -362,11 +362,9 @@ impl DomState {
         }
         self.fresh = 0;
         self.cssom_recount(doc);
-        // A `<style>` that left the page, or lost text, holds less.
+        // A `<style>` that went, or lost text, holds less (a detached one keeps its sheet).
         self.styles.retain(|&id, (_, charge)| {
-            let Some(css) = super::style_text(doc, id)
-                .filter(|_| doc.get_node(id).is_some_and(|n| n.flags.is_in_document()))
-            else {
+            let Some(css) = super::style_text(doc, id) else {
                 return false;
             };
             *charge = (*charge).min(super::style_cost(doc, id, &css));

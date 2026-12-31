@@ -806,14 +806,17 @@ fn a_style_a_script_fills_is_charged_its_sheet() {
     assert!(sixty >= 60 * cost::RULE_COST, "{sixty}");
     d.set_text(t, "").unwrap();
     assert!(d.st.charge() - base < hundred / 3);
-    // A `<style>` with text that joins the page, and one `innerHTML` makes.
+    // A detached `<style>` (Blitz parses its sheet all the same) that joins the page, and one
+    // `innerHTML` makes.
     let made = d.create_element("style").unwrap();
     let text = d.create_text(&rules(40)).unwrap();
+    let before = d.st.charge();
     d.insert_before(made, text, None).unwrap();
+    assert!(d.st.charge() >= before + 40 * cost::RULE_COST);
     let body = d.body().unwrap();
     let before = d.st.charge();
     d.insert_before(body, made, None).unwrap();
-    assert!(d.st.charge() >= before + 40 * cost::RULE_COST);
+    assert!(d.st.charge() <= before + cost::RULE_COST, "charged once");
     let p = d.element_by_id("p").unwrap();
     let before = d.st.charge();
     d.set_inner_html(p, &format!("<style>{}</style>", rules(30)))
