@@ -558,7 +558,7 @@ fn a_reading_over_the_budget_while_the_cut_waits_cuts_once() {
             .count()
     };
     b.load(&url);
-    crate::scenario_tests::model::set_rust(2 << 20);
+    crate::scenario_tests::model::set_rust(3 << 20);
     for _ in 0..100 {
         b.tick();
     }
@@ -1456,8 +1456,9 @@ fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
     assert_eq!(probe.engine.held_by_the_engine(), 4 * png.len());
     let ledger = probe.engine.ledger();
     // The first cut keeps the image reserve (1 MB) back while a picture is out, so the page
-    // still fits at once; the room left for pictures is then about 2.5 MB.
-    let mut b = run("held-drop", ledger + (5 << 20) / 2);
+    // still fits at once beside the stylesheet reserve (2 MB); the room left for pictures is
+    // then about 2.5 MB.
+    let mut b = run("held-drop", ledger + (13 << 20) / 4);
     // Some went grey at the cut, their bodies freed; the rest wait for the batch.
     let (shown, grey) = b.engine.image_counts();
     assert_eq!(shown, 0);

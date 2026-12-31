@@ -698,7 +698,7 @@ fn a_loop_of_refused_inserts_stays_cheap() {
     assert!(again < 50, "{again} retries for 100 000 refusals");
     // A delete makes room again.
     let lines = p.run(
-        "for (let i = 0; i < 20; i++) sh.deleteRule(sh.cssRules.length - 1);
+        "for (let i = 0; i < 40; i++) sh.deleteRule(sh.cssRules.length - 1);
          sh.insertRule('.back { color: red }', 0); console.log(sh.cssRules[0].selectorText);",
     );
     assert_eq!(lines, [".back"], "{:?}", p.lines());
