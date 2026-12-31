@@ -83,7 +83,7 @@ pub mod instrument {
     /// Heap attribution (feature `alloc-tag`, docs/m1/heap.md).
     #[cfg(feature = "alloc-tag")]
     pub use crate::{
-        cost::{LedgerTerms, PageCounts},
+        cost::{LedgerTerms, PageCounts, inline_sheets_cost, page_sheet_cost},
         engine::CUT_SHORT_ID,
         phase::{Mark, ON_MARK},
         strips::STRIP_ALLOC,

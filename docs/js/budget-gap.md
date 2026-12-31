@@ -367,3 +367,42 @@ Not changed: the review also had a navigation build the new renderer before drop
 Not done here, left to a redesign: a cut after a layout that frees its own nodes still lets the next round take the whole overshoot, and the scripts' room still loses the whole overshoot until the next page.
 
 **HA floors do not move** (composed configuration, real Shadow DOM, NDEBUG, names in the record; measured with these fixes and two since withdrawn, at d2e801b, and the check never trips there): 24.0 MB at 125 entities and 24.5 MB at 500, failing one step below (clean boundaries), with the same bytes as before within 0.03 MB (22.56 / 22.84 MB at the peak, requested / device, and 22.31 at rest at 125; 23.39 / 23.68 and 23.00 at 500), nodes 5 996 / 6 170, refused 0, problems 0, and no "by measurement" line.
+
+## Style sheets against their bytes (2026-12-31)
+
+Roadmap `js-shadow-ledger-refit`. Page sheets were charged 790 B per `{` (`RULE_COST`) and constructed sheets 790 B per selector, both fit on `gen-css` pages long ago. Measured on wasm32 (`measure page-gap`, the same 200 paragraphs beside each sheet, the difference with and without it; constructed sheets with the CSS text in both arms), neither tracked the bytes.
+
+### What a sheet holds
+
+| part | measured | main charged |
+|---|---|---|
+| a parsed sheet's rules | 340 B a rule of one short declaration to 1 100 B a rule of 12; Wikipedia 790 B a rule, bigpage 893, Home Assistant's 53 sheets 911 | per `{` or per selector, 790 |
+| per declaration | a block keeps 4 slots, then doubles, at 32 B a slot: a shorthand expands to its longhands (`border` 12) | none |
+| cascade data per selector | 110 to 170 B (class selectors; the hash maps' load), 255 (attribute selectors), 104 to 142 on real sheets, 117 on Home Assistant's lists | in the 790 (page sheets), 280 (shadow lists) |
+| cascade data per shadow sheet list | 2.15 KB with one selector (200 lists of a one-rule sheet), 2.1 KB on Home Assistant's 39 lists | 2 KB |
+| an inline sheet's text node | 1.0 to 1.9 B a byte | none |
+| an empty constructed sheet | 309 B | 320 |
+
+So main under-charged real page sheets (Wikipedia's inline 0.65 times its bytes, linked 0.79; bigpage's inline sheet 0.71; Home Assistant's CSS as a page sheet 0.75; `gen-css-6000-200` 0.76) and over-charged short synthetic constructed sheets (2 to 7 times), while Home Assistant's own constructed sheets were charged about their bytes (0.98: their rules are long, with many custom properties and `var()`s).
+
+### The weights
+
+One count of a sheet's text (`cost::css_counts`: rules, selectors, declarations) prices every kind:
+- **The sheet:** 210 B a rule, 25 a selector, 170 a declaration, 2 a byte (a long value, such as a data URL, keeps its text). Constructed sheets add `SHEET` (320).
+- **Cascade data:** in the document for a page sheet, 185 B a selector without an attribute selector (171 measured at most: a class selector at a hash map's low load; 102 to 149 on real sheets) and 260 with one (255 measured), plus 2 KB a sheet (`PAGE_SHEET`); per distinct list of a shadow root `CASCADE_SELECTOR`, 260 B a selector (from 280; the fork's count does not tell attribute selectors apart), plus `CASCADE_LIST`, 2 KB, as isolated above.
+- **Custom properties:** 24 B more each (Home Assistant's theme styles, 650 of them, held 4 % more than the other weights charged, linked).
+- **Inline `<style>`:** 2 B a byte for its text node.
+- CSSOM-inserted rules: a page sheet's share for the rule's text.
+- While parsing, the parser's counts give a bound (one selector and declaration a rule, `style_rules` and `style_bytes`); once the parse is done the document's `<style>` texts are counted in its place, so the fork needs no change.
+
+Upper bounds over the synthetic sheets (1 to 8 selectors a rule, 1 to 12 declarations, class, attribute, compound and type selectors, shorthands, custom properties and `var()`) and real ones (three Wikipedia sheets, Bootstrap, Servo's, GitHub's Markdown sheet, glyphicons' data URL, bigpage's, Home Assistant's sheets and theme styles): real sheets are charged 1.0 to 1.35 times their bytes (the sheet alone), the page sheets with their cascade data 1.2 to 1.6; synthetic sheets of short longhand declarations up to 3.6 times (a declaration's weight is set by real ones, whose shorthands expand). A second term on bytes alone (7 B a byte, set by `var()`-dense rules) would charge Wikipedia's sheets 1.95 times.
+
+### Gates
+
+- **page-gap:** no page went below 1.0 or below main. Pages with sheets rise: `gen-css-6000-200` 0.882 → 1.569 (was under), `gen-css-2000-500` 1.078 → 1.381, `gen-css-4000-1000` 1.088 → 1.395, bigpage 1.182 → 1.320, `testpages/form.html` 0.996 → 1.036 (was under), other corpus pages by 0.01 to 0.03. The sweep has the sheet shapes now (`css-`: inline, linked, constructed and adopted, and 200 shadow lists).
+- **Home Assistant:** the floors do not move (24.5 MB at 125 entities, 25.5 at 500, reference ok): constructed sheets 0.85 → 0.91 MB charged, cascade data 0.40 → 0.38.
+
+### Known gaps
+
+- **`<style>`s a script fills**, in the page or in a shadow tree, are charged their text only, not their sheets: Home Assistant's 8 theme styles hold 0.27 MB this way (0.02 MB charged); on the S3 tier a script that fills a page `<style>` with bigpage's 201 KB of CSS peaks at 5.70 MB against 2.5 MB (`css-late-style`, recorded under). Charging them is the next change (it moves Home Assistant's floor).
+- `CSS_RESERVE` rises 1.25 → 2 MB: Wikipedia's sheets are charged about 1.85 MB now, and a linked sheet past the room is refused whole (an unstyled page). Pages with a `<link>` parse 0.75 MB less while it is out; no gate page has one.

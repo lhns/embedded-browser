@@ -106,21 +106,18 @@ pub(crate) fn comment_bytes(node: &Node) -> usize {
 #[cfg(feature = "shadow-dom")]
 pub(crate) const SHADOW_ROOT_UNIT: usize = ROOT_WEIGHT + BOX_WEIGHT + BOX_WEIGHT;
 
-/// A constructed sheet's charge: the sheet and its share of rules, at `RULE_COST` per
-/// selector (`count_selectors`), so a long comma-separated list is not one rule.
+/// A constructed sheet's charge: the sheet and its rules (`sheet_rules_cost`); its cascade
+/// data is charged per sheet list that holds it (`cascade_cost`). Home Assistant's 53 sheets
+/// hold 0.58 MB on wasm32, charged 0.71 MB (docs/js/budget-gap.md).
 #[cfg(feature = "shadow-dom")]
-pub(crate) fn sheet_cost(selectors: usize) -> usize {
-    SHEET + RULE_COST * selectors
+pub(crate) fn sheet_cost(css: &[u8]) -> usize {
+    SHEET + sheet_rules_cost(css, css_counts(css))
 }
 
-/// Cascade data shadow roots build per distinct sheet list, per selector of the list and per
-/// list. First fit on x86-64 (PR #101): 428 B a selector. Refit on wasm32 with
-/// `testpages/shadow-sheets.html` (41 lists) against the same page with each kind's list
-/// one sheet shorter (800 selectors fewer, same lists, roots and sheets): 268 B a selector,
-/// rounded up; the variants with 3 lists stay under the charge too (docs/js/budget-gap.md).
-/// The per-list part is an estimate.
-#[cfg(feature = "shadow-dom")]
-pub(crate) const CASCADE_SELECTOR: usize = 280;
+/// Cascade data shadow roots build per distinct sheet list: `CASCADE_SELECTOR` per selector of
+/// the list and `CASCADE_LIST` per list. On wasm32 200 lists of a one-rule sheet each held
+/// 2.15 KB a list, Home Assistant's 39 lists 2.1 KB a list and 117 B a selector
+/// (docs/js/budget-gap.md, "Style sheets against their bytes").
 #[cfg(feature = "shadow-dom")]
 const CASCADE_LIST: usize = 2048;
 

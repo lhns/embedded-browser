@@ -117,24 +117,25 @@ def rows(paths):
         if "engine_peak" not in d or "s_nodes" not in d or int(d["s_nodes"]) >= 20000:
             continue
         g = lambda k: float(d[k])
-        rules = g("s_style_rules") + g("s_css_rules")
+        # The sheets' charge is fit on its own (docs/js/budget-gap.md, "Style sheets against their
+        # bytes"); here it is a known term: weight 1.
+        sheets = g("s_sheet_cost")
         out.append(dict(
             page=page,
             # The page once styled (src/cost/estimate.rs, PageCounts), images (4 B per pixel, exact) off.
             layout=([1, g("c_hidden"), g("c_inline"), g("c_boxes"), g("c_pseudos"),
-                     g("c_ws_text_nodes"), g("c_text"), g("c_long_text"), rules],
+                     g("c_ws_text_nodes"), g("c_text"), g("c_long_text"), sheets],
                     g("engine_peak") - 4 * g("s_img_px")),
             # The parsed and styled tree, before layout, from the parser's counts: the
             # style-phase peak with the held (encoded) images off.
-            style=([1, g("s_nodes"), g("s_text_bytes"), rules],
+            style=([1, g("s_nodes"), g("s_text_bytes"), sheets],
                    g("styled_peak") - g("s_img_bytes")),
         ))
     return out
 
 
-RULE = 790  # B per CSS rule, src/cost/estimate.rs RULE_COST
-LAYOUT = ["fixed", "hidden", "inline", "box", "pseudo", "ws text node", "text", "long text", "rule"]
-STYLE = ["fixed", "node", "text", "rule"]
+LAYOUT = ["fixed", "hidden", "inline", "box", "pseudo", "ws text node", "text", "long text", "sheets"]
+STYLE = ["fixed", "node", "text", "sheets"]
 
 
 def fit(paths):
@@ -146,11 +147,9 @@ def fit(paths):
 
     def solver(key):
         # Every page at or under the bound.
-        bounds = [(FIXED, FIXED)] + [(0, None)] * (len(LAYOUT if key == "layout" else STYLE) - 1)
-        if key == "style":
-            # The rule weight is the layout bound's (src/cost/estimate.rs charges one RULE_COST); few
-            # pages vary in rules, and left free it took 4.3 KB per rule.
-            bounds[-1] = (RULE, RULE)
+        # The sheets' charge (`sheet_cost` of parse-stats, src/cost/estimate.rs) is held at 1.
+        bounds = [(FIXED, FIXED)] + [(0, None)] * (len(LAYOUT if key == "layout" else STYLE) - 2)
+        bounds.append((1, 1))
 
         def solve(a, y):
             # Layout: over-prediction is minimised on pages of 5-13 MB, where pages are cut, the

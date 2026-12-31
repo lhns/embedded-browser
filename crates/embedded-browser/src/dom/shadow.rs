@@ -95,12 +95,12 @@ impl DomFacade<'_> {
     #[cfg(feature = "shadow-dom")]
     pub(super) fn sheet_new(&mut self) -> Result<SheetHandle, DomError> {
         self.st.reconcile_sheets(self.doc);
-        self.room_for(cost::sheet_cost(0))?;
+        self.room_for(cost::sheet_cost(b""))?;
         let created = self.doc.mutate().create_sheet();
         let id = created.map_err(|_| self.exhausted())?;
         let handle = self.st.next_sheet;
         self.st.next_sheet += 1;
-        let charge = cost::sheet_cost(0);
+        let charge = cost::sheet_cost(b"");
         self.st.sheets.push(SheetEntry {
             handle,
             id,
@@ -120,7 +120,7 @@ impl DomFacade<'_> {
         };
         let (id, old) = (self.st.sheets[at].id, self.st.sheets[at].charge);
         let selectors = cost::count_selectors(css.as_bytes());
-        let new = cost::sheet_cost(selectors);
+        let new = cost::sheet_cost(css.as_bytes());
         // Every distinct list holding the sheet rebuilds its cascade data with the new rules.
         self.doc.flush_shadow_styles();
         self.sync_shadow_styles();

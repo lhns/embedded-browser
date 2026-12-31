@@ -172,7 +172,7 @@ fn an_image_over_the_ledger_gets_the_placeholder() {
 
 #[test]
 fn a_stylesheet_over_the_ledger_is_dropped() {
-    let rules: String = (0..4000).map(|i| format!(".c{i}{{color:red}}")).collect();
+    let rules: String = (0..6000).map(|i| format!(".c{i}{{color:red}}")).collect();
     let page = b"<link rel=stylesheet href=s.css><body style='margin:0'><p>x</p>".to_vec();
     let url = site(
         "css",
@@ -185,7 +185,7 @@ fn a_stylesheet_over_the_ledger_is_dropped() {
         ],
     );
     let mut config = Config::default();
-    // The sheet's 4001 rules cost 5.2 MB, more than the budget has left.
+    // The sheet's 6001 rules are charged about 4.2 MB, more than the budget has left.
     config.limits.page_heap = 3 << 20;
     let mut b = open(&url, config);
     b.invalidate();
@@ -558,7 +558,7 @@ fn a_reading_over_the_budget_while_the_cut_waits_cuts_once() {
             .count()
     };
     b.load(&url);
-    crate::scenario_tests::model::set_rust(2 << 20);
+    crate::scenario_tests::model::set_rust(3 << 20);
     for _ in 0..100 {
         b.tick();
     }
@@ -1017,6 +1017,37 @@ fn selectors_are_counted_per_comma_separated_selector() {
     let long = format!("{} {{ color: red }}", vec!["p"; 500].join(","));
     assert_eq!(count_selectors(long.as_bytes()), 500);
     assert_eq!(crate::cost::count_rules(long.as_bytes()), 1);
+    let c = crate::cost::css_counts(
+        b"a:hover, b { c: url(d:e); f: g } /* h: i */ @media (j: k) { l { m: 'n: o' } }",
+    );
+    assert_eq!((c.rules, c.selectors, c.decls, c.attrs), (3, 4, 3, 0));
+    let c = crate::cost::css_counts(
+        b"a[x], b, c:is([y]) { d: e } f { grid-template-columns: [g] 1fr }",
+    );
+    assert_eq!((c.selectors, c.attrs), (4, 2));
+    let c = crate::cost::css_counts(b":root { --a: 1px; color: var(--a); --b-c:x } p { --d: e }");
+    assert_eq!((c.decls, c.customs), (4, 3));
+}
+
+/// An inline sheet is charged per selector and declaration once its text is in, not per `{`:
+/// a rule of 500 selectors costs cascade data for each, and a rule's declarations each hold
+/// their longhands (main charged either as one rule).
+#[test]
+fn inline_sheets_are_charged_per_selector_and_var() {
+    let charge = |css: &str| {
+        let html = format!("<!doctype html><style>{css}</style><p>x</p>");
+        let url = site(
+            &format!("sheet-{}", css.len()),
+            &[("p.html", html.into_bytes())],
+        );
+        open(&url, Config::default()).engine.ledger()
+    };
+    let one = charge("p { color: red }");
+    let list = format!("{} {{ color: red }}", vec!["p.a"; 500].join(","));
+    assert!(charge(&list) >= one + 499 * 180, "{} {one}", charge(&list));
+    let decls = format!("p {{ {} }}", vec!["border: 0"; 100].join("; "));
+    let one = format!("p {{ border: {} }}", vec!["0"; 100].join("        "));
+    assert!(charge(&decls) >= charge(&one) + 99 * 150);
 }
 
 /// Shadow state without any root (a custom state from `ElementInternals`) is still charged:
@@ -1427,8 +1458,9 @@ fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
     assert_eq!(probe.engine.held_by_the_engine(), 4 * png.len());
     let ledger = probe.engine.ledger();
     // The first cut keeps the image reserve (1 MB) back while a picture is out, so the page
-    // still fits at once; the room left for pictures is then about 2.5 MB.
-    let mut b = run("held-drop", ledger + (5 << 20) / 2);
+    // still fits at once beside the stylesheet reserve (2 MB); the room left for pictures is
+    // then about 2.5 MB.
+    let mut b = run("held-drop", ledger + (13 << 20) / 4);
     // Some went grey at the cut, their bodies freed; the rest wait for the batch.
     let (shown, grey) = b.engine.image_counts();
     assert_eq!(shown, 0);
