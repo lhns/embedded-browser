@@ -770,3 +770,57 @@ fn cssom_refused_inserts_do_not_recount_per_call() {
     d.st.room = usize::MAX / 2;
     assert!(d.cssom_insert_rule(s, &[], "a { color: red }", 0).is_ok());
 }
+
+/// A `<style>` a script fills is charged its sheet (`charge.rs`, `style_room`): by its text,
+/// by a text child it gains or whose data changes, by `innerHTML`, and when a `<style>` with
+/// text joins the page; past the room the write is refused, and new text gives the old back.
+#[test]
+fn a_style_a_script_fills_is_charged_its_sheet() {
+    let (mut doc, mut st, queue) = sheet_page("<style id=s></style><p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    let rules = |n: usize| {
+        (0..n)
+            .map(|i| format!(".c{i} {{ border: 0 }}"))
+            .collect::<String>()
+    };
+    let base = d.st.charge();
+    d.set_text(s, &rules(100)).unwrap();
+    let hundred = d.st.charge() - base;
+    assert!(hundred >= 100 * cost::RULE_COST, "{hundred}");
+    // New text gives the old back.
+    d.set_text(s, &rules(10)).unwrap();
+    assert!(
+        d.st.charge() - base < hundred / 3,
+        "{}",
+        d.st.charge() - base
+    );
+    // A text child it gains, and a change of that child's data.
+    let t = d.create_text(&rules(50)).unwrap();
+    d.insert_before(s, t, None).unwrap();
+    let sixty = d.st.charge() - base;
+    assert!(sixty >= 60 * cost::RULE_COST, "{sixty}");
+    d.set_text(t, "").unwrap();
+    assert!(d.st.charge() - base < hundred / 3);
+    // A `<style>` with text that joins the page, and one `innerHTML` makes.
+    let made = d.create_element("style").unwrap();
+    let text = d.create_text(&rules(40)).unwrap();
+    d.insert_before(made, text, None).unwrap();
+    let body = d.body().unwrap();
+    let before = d.st.charge();
+    d.insert_before(body, made, None).unwrap();
+    assert!(d.st.charge() >= before + 40 * cost::RULE_COST);
+    let p = d.element_by_id("p").unwrap();
+    let before = d.st.charge();
+    d.set_inner_html(p, &format!("<style>{}</style>", rules(30)))
+        .unwrap();
+    assert!(d.st.charge() >= before + 30 * cost::RULE_COST);
+    // Past the room: refused, the text as it was.
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + 10 * cost::RULE_COST;
+    assert_eq!(d.set_text(s, &rules(200)), Err(DomError::HeapExhausted));
+    assert_eq!(d.text(s), rules(10));
+}
