@@ -510,6 +510,7 @@ On the P4, Rust's `System` allocator sees `align_of::<u64>()` = 8 from rquickjs,
   - On HA that is about 0.2 MB in the JS heap and 0.5 MB in the process, about 1 %. The fragmentation high-water adds about 1 MB, which any allocator has.
   - Small pages lose a few hundred bytes. CI's P4 idle check agrees: 151 664 B by the meter against 152 468 B by the system heap. The system heap does not see stranded gaps, since it counts them as free.
 - **Corrected per-block model:** `usable + 8 + 4`, and `+ 20` for blocks that took the `memalign` path. Alternatively, keep the model and reserve 2 % of the budget.
+- **Closed (2026-12-31, ADR 0030 amendment "the device allocator's cost, priced per block"):** the measured check prices every block of the process with TLSF's own model (`alloc::tlsf_overhead`), QuickJS's backing blocks included; the meter is left as is so they are not counted twice. The holes stay with the P4's margin and the alarm's block line.
 - **Fix options** (not done here):
   - charge 12 B per block in `alloc.rs` on `espidf`;
   - give QuickJS a device allocator that calls `heap_caps_malloc` for its 4 KB arenas, laid out so that 4-byte alignment suffices. That would avoid the aligned path and the gaps.

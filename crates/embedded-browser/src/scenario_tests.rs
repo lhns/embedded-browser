@@ -42,7 +42,7 @@ pub(crate) mod model {
         extra: usize,
         rust: usize,
         c: usize,
-        blocks: usize,
+        overhead: usize,
         internal: usize,
         internal_deficit: usize,
         largest_block: Option<usize>,
@@ -173,7 +173,7 @@ pub(crate) mod model {
     pub(crate) fn hooks() -> crate::alloc::HeapHooks {
         crate::alloc::HeapHooks {
             used: used_rust,
-            blocks,
+            overhead,
             internal,
             track_peak: track,
             peak,
@@ -218,13 +218,14 @@ pub(crate) mod model {
         with(|s| s.internal_deficit = bytes);
     }
 
-    /// Live blocks, and of the Rust bytes those below the always-internal size.
-    pub(crate) fn set_blocks(blocks: usize, internal: usize) {
-        with(|s| (s.blocks, s.internal) = (blocks, internal));
+    /// What the device allocator adds to the live blocks, and of the Rust bytes those below the
+    /// always-internal size.
+    pub(crate) fn set_overhead(overhead: usize, internal: usize) {
+        with(|s| (s.overhead, s.internal) = (overhead, internal));
     }
 
-    pub(crate) fn blocks() -> usize {
-        with(|s| s.blocks)
+    pub(crate) fn overhead() -> usize {
+        with(|s| s.overhead)
     }
 
     pub(crate) fn internal() -> usize {
@@ -1045,14 +1046,14 @@ fn the_alarm_refuses_growth_below_a_soft_line_and_cuts_below_a_hard_one() {
     model::set_c(0);
     b.engine.mark_dirty();
     settle(&mut b);
-    model::set_blocks(1000, 50 << 10);
+    model::set_overhead(8000, 50 << 10);
     model::set_internal_deficit(200 << 10);
     b.engine.mark_dirty();
     settle(&mut b);
     assert_eq!(shown_rows(&b), cut, "cut for bytes it does not hold");
     assert_eq!(b.engine.script_room_for_test(), 0, "growth stays refused");
     // One it can: cut by the deficit.
-    model::set_blocks(1000, 400 << 10);
+    model::set_overhead(8000, 400 << 10);
     b.engine.mark_dirty();
     settle(&mut b);
     assert!(shown_rows(&b) < cut);
@@ -1189,23 +1190,22 @@ fn a_persistent_hard_deficit_cuts_once() {
 }
 
 /// The device allocator's per-block cost counts in the page's bytes: 40 000 blocks at 64 bytes
-/// are 2.5 MB beside a page that would fit without them.
+/// (2.5 MB of overhead) beside a page that would fit without them.
 #[test]
 fn the_cost_of_each_block_counts() {
     let mut html = String::from("<!doctype html><body>");
     fill_rows(&mut html, 0, rows_for(7 * MB));
     let url = write_page("blocks", &html);
-    let load = |blocks: usize| {
-        let mut config = config();
-        config.limits.block_cost = 64;
+    let load = |overhead: usize| {
+        let config = config();
         let mut b = Browser::new(config, FileNet::default());
         b.load(&url);
-        model::set_blocks(blocks, 0);
+        model::set_overhead(overhead, 0);
         settle(&mut b);
         shown_rows(&b)
     };
     let without = load(0);
-    let with = load(40_000);
+    let with = load(40_000 * 64);
     assert_eq!(without, rows_for(7 * MB), "fits without the blocks");
     assert!(with < without, "{with} rows with the blocks' cost");
 }

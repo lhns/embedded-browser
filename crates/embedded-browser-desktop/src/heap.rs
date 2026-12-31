@@ -57,7 +57,12 @@ unsafe impl GlobalAlloc for Peaking {
     }
 }
 
-embedded_browser::counting_allocator!(pub hooks, Peaking, usize::MAX);
+embedded_browser::counting_allocator!(
+    pub hooks,
+    Peaking,
+    usize::MAX,
+    embedded_browser::alloc::no_overhead
+);
 
 /// The most the Rust heap has held since the start.
 pub fn peak() -> usize {
