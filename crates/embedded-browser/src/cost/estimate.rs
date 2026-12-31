@@ -277,7 +277,8 @@ pub fn inline_sheets_cost(doc: &BaseDocument) -> usize {
                         css.extend_from_slice(t.content.as_bytes());
                     }
                 }
-                cost += page_sheet_cost(&css, true);
+                // DIAGNOSTIC (not for merge): inline sheets at their measured bytes on bigpage.
+                cost += page_sheet_cost(&css, true) * 842 / 1000;
             }
             _ => stack.extend(node.children.iter().copied()),
         }
