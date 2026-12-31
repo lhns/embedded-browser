@@ -299,12 +299,6 @@ pub fn page_sheet_cost(css: &[u8], inline: bool) -> usize {
         + if inline { STYLE_TEXT * css.len() } else { 0 }
 }
 
-/// A `<style>` in a shadow tree: its sheet and text node, without the cascade data (the engine's
-/// lists count it).
-pub(crate) fn shadow_style_cost(css: &[u8]) -> usize {
-    PAGE_SHEET + sheet_rules_cost(css, css_counts(css)) + STYLE_TEXT * css.len()
-}
-
 /// The inline sheets of a parsed document: every `<style>` in it (not in a template), counted
 /// from their texts.
 pub fn inline_sheets_cost(doc: &BaseDocument) -> usize {

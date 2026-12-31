@@ -385,8 +385,8 @@ for name, args in ARGS.items():
             "var r=c.attachShadow({mode:'open'});")
     GEN[f"css-made-{name}"] = page("", make)
     GEN[f"css-adopt-{name}"] = page("", make + "r.adoptedStyleSheets=[s];")
-# Sheets that come late: a `<link>` a script adds, and a `<style>` a script fills (its sheet is
-# charged at the write since 2026-12-31; before, only its text: docs/js/budget-gap.md).
+# Sheets that come late: a `<link>` a script adds, and a `<style>` a script fills (charged its
+# text only: a known gap, docs/js/budget-gap.md).
 GEN["css-late-link"] = page("", "setTimeout(function(){var l=document.createElement('link');l.rel='stylesheet';"
                              "l.href='css-s2-short.css';document.head.appendChild(l)},100)")
 GEN["css-late-style"] = page("", JS_SHEET + "setTimeout(function(){var s=document.createElement('style');"

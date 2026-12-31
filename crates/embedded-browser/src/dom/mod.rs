@@ -187,36 +187,6 @@ pub(crate) fn attr_bytes(node: &Node) -> usize {
     })
 }
 
-/// The text of a `<style>` element (its text children), or `None` for any other node.
-pub(crate) fn style_text(doc: &BaseDocument, id: NodeId) -> Option<String> {
-    let node = doc.get_node(id)?;
-    if node.element_data()?.name.local != local_name!("style") {
-        return None;
-    }
-    let mut css = String::new();
-    for &k in &node.children {
-        if let Some(t) = doc.get_node(k).and_then(Node::text_data) {
-            css.push_str(&t.content);
-        }
-    }
-    Some(css)
-}
-
-/// What a `<style>`'s sheet holds with `css`, at `id` (the element, or where it goes): in the
-/// document a page sheet; in a shadow tree its sheet and text, the cascade data being counted by
-/// the engine's lists (`cost::shadow_styles_cost`). Docs: docs/js/budget-gap.md, "Style sheets
-/// against their bytes".
-pub(crate) fn style_cost(doc: &BaseDocument, id: NodeId, css: &str) -> usize {
-    let mut at = Some(id);
-    while let Some(p) = at.and_then(|p| doc.get_node(p)) {
-        if p.is_shadow_root() {
-            return cost::shadow_style_cost(css.as_bytes());
-        }
-        at = p.parent;
-    }
-    cost::page_sheet_cost(css.as_bytes(), true)
-}
-
 fn subtree_ids(doc: &BaseDocument, root: NodeId, out: &mut Vec<NodeId>) {
     let mut stack = vec![root];
     while let Some(id) = stack.pop() {
