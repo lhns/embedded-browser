@@ -1,6 +1,6 @@
 # M1: lay out text near the screen (plan)
 
-Date: 2026-12-31. Roadmap node `eng-lazy-text-layout` (heap.md lever 7). Status: plan, not built; owner decisions open (last section). Measured on main `4cfa556` with Blitz fork `ac58987b` (lhns/blitz), Parley fork `d65fb091` (lhns/parley) and Taffy 0.16.0 from crates.io. wasm32-wasip1 under Node 25 on Windows, MiB written as MB and KiB as KB, as in docs/m1/heap.md.
+Date: 2026-12-31. Roadmap node `eng-lazy-text-layout` (heap.md lever 7). Status: parked by the owner (see [Decision](#decision-2026-12-31-parked)); plan, not built. Measured on main `4cfa556` with Blitz fork `ac58987b` (lhns/blitz), Parley fork `d65fb091` (lhns/parley) and Taffy 0.16.0 from crates.io. wasm32-wasip1 under Node 25 on Windows, MiB written as MB and KiB as KB, as in docs/m1/heap.md.
 
 ## Short answer
 
@@ -8,7 +8,7 @@ Date: 2026-12-31. Roadmap node `eng-lazy-text-layout` (heap.md lever 7). Status:
 - **What it saves, measured today:** Parley holds 9-16 % of a Wikipedia page at the P4's cut (0.47-1.20 MB) and 46 % of `textpage`'s (2.99 MB). At the S3's cut it holds 3-4 % on Wikipedia (0.06-0.09 MB), because the S3 cut keeps little text.
 - **What it shows:** after a ledger refit, about 0.8 MB more room on ESP32 and Home automation at the P4 cut. That is at most 40-70 KB more of each article, most of the 75 KB that Home automation still misses. `textpage` would show about whole. Einstein gains under 15 KB, and the S3 gains almost nothing on Wikipedia.
 - **Cost:** about 650 lines in the Blitz fork plus 300 of tests, 40 in Parley, none in Taffy, and about 250 here plus tests. Risk is high: every reader of the layout must cope with its absence, and the rebuild must reproduce the measured lines exactly.
-- **The node's estimate was high:** 1.6 MB at ESP32's cut and 80-140 KB more shown (2026-11-30). Today's fetch of ESP32 is cut at 132 KB, where Parley holds 1.20 MB. The estimate's over-charge at the cut is a larger lever (see [Decisions](#owner-decisions)).
+- **The node's estimate was high:** 1.6 MB at ESP32's cut and 80-140 KB more shown (2026-11-30). Today's fetch of ESP32 is cut at 132 KB, where Parley holds 1.20 MB. The estimate's over-charge at the cut is a larger lever (see [Decision](#decision-2026-12-31-parked)).
 
 ## Parley's share, before and now
 
@@ -204,7 +204,13 @@ Each step bumps the fork pins in a PR of its own and keeps CI green:
 5. **On by default.** heap-cap peaks fall with the same shown KB. If cross-p4's `layout_us` rises past 15 % (tables probed past the keep budget), raise the budget or re-record the baseline with the owner's consent.
 6. **Ledger refit** with the window term. The shown KB rise, and heap.md and truncate.md are updated.
 
-## Owner decisions
+## Decision (2026-12-31): parked
+
+Not built now. The gain is modest (about 0.8 MB at the P4 cut on long articles, almost nothing on the S3) and shows only after a ledger refit. The patch adds about 1000 lines of drift against a fork file upstream changes often. The estimate's over-charge at the cut (1.3-2.1 MB on the same pages) is the larger and cheaper lever, so that comes first.
+
+If it is revived, take these answers: the strip window as the keep window, float-adjacent blocks keep their layouts in v1, and the ledger gets a fitted window constant per board.
+
+## Owner decisions (as asked before the decision)
 
 1. **Worth it?** The gain is about 0.8 MB at the P4 cut on text-heavy articles and nothing on the S3, at high risk to a fork file that upstream changes often. At the same cuts, engine peaks are 7.3-8.1 MB against 9.4 MB of budget. Part of that gap is the paint headroom (256 KB) and reserves, so the estimate's over-charge is up to 1.3-2.1 MB. `eng-real-bytes-at-cut` (parked) or a 10 MB `page_heap` may show as much for less code.
 2. **Window:** the strip window (proposed) or the visible rows only.
