@@ -73,18 +73,27 @@ pub fn no_overhead(_: usize, _: usize) -> usize {
 /// ESP-IDF 5.5's default heap on a 32-bit target (TLSF, no poisoning; espressif/tlsf at
 /// 2867f68, a PSRAM pool over 256 KB): the request rounded up to 4 and to TLSF's 12-byte
 /// minimum block, plus the 4-byte size field each used block keeps (`block_header_overhead`).
-/// Rust's allocator on `espidf` calls `malloc` for alignments up to 4: TLSF's `mapping_search`
-/// then rounds a request of 128 B or more up to its second-level class (a 32nd of its power of
-/// two) and the block keeps that size. Larger alignments go to `posix_memalign`, which trims
-/// the block back to the request. It searches for a free block of the request plus the
-/// alignment, and the gap it leaves in front (up to the alignment: 16 B for 8, up to 4 KiB for
-/// a 4 KiB page) goes back to the free lists; only smaller blocks can fill it. That
-/// fragmentation is not counted here (docs/js/compact-arenas.md, device replay).
+///
+/// Rust's `System` on `espidf` (`MIN_ALIGN` 4) calls `malloc` when `align <= 4 && align <=
+/// size`: TLSF's `mapping_search` then rounds a request of 128 B or more up to its
+/// second-level class (a 32nd of its power of two) and the block keeps that size. Otherwise it
+/// calls `posix_memalign` (QuickJS's backing blocks, align 8), which trims the block back to
+/// the request, so it costs the same 4 B. Its search may leave a free block of 16 B plus its
+/// header in front of the block (docs/js/ha-stock-real-host.md, "+20" for such blocks); that
+/// block is free, not in use, so it is a hole like any other (HA: 0.19 MB of its holes), left
+/// to the margin outside `page_heap` and the alarm (ADR 0030, amendment 2026-12-31). The replay
+/// agrees: in use at rest is the model plus 1 B a block, not plus 20.
+///
+/// Known errors, both small: a `realloc` that TLSF grows or shrinks in place is counted as a
+/// new block of the new size (TLSF may keep the old, larger block on a shrink: over-counted,
+/// safe); a found free block too small to split is used whole, a few bytes above the model
+/// (under-counted; `TLSF_SLACK` covers it on average).
 pub fn tlsf_block_overhead(size: usize, align: usize) -> usize {
-    let adjust = size.div_ceil(4).max(3) * 4;
-    let adjust = if align <= 4 && adjust >= 128 {
+    let adjust = ((size + 3) & !3).max(12);
+    let adjust = if align <= 4 && align <= size && adjust >= 128 {
+        // A 32nd of the power of two at or below `adjust`.
         let round = 1usize << (usize::BITS - 1 - adjust.leading_zeros() - 5);
-        adjust.div_ceil(round) * round
+        (adjust + round - 1) & !(round - 1)
     } else {
         adjust
     };
@@ -387,6 +396,64 @@ mod tests {
             (2 << 20) + (64 << 10) + 4 - ((2 << 20) + 1) + slack
         );
         assert_eq!(tlsf_block_overhead(100, 4) + slack, tlsf_overhead(100, 4));
+    }
+
+    /// Over a pseudo-random mix of allocations, reallocations and frees whose sizes straddle
+    /// TLSF's class edges and alignments, the overhead stays the sum over the live blocks and
+    /// returns to zero.
+    #[test]
+    fn tlsf_overhead_does_not_drift() {
+        let a = CountingAlloc::new(System, 1024, tlsf_overhead);
+        let sizes = [1, 3, 12, 127, 128, 129, 1000, 4095, 4096, 4104, 70_000];
+        let aligns = [1, 4, 8, 16];
+        let mut live: Vec<(*mut u8, Layout)> = Vec::new();
+        let mut seed = 0x2545_f491_u32;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let sum = |live: &[(*mut u8, Layout)]| -> usize {
+            live.iter()
+                .map(|(_, l)| tlsf_overhead(l.size(), l.align()))
+                .sum()
+        };
+        // SAFETY: every block is freed or reallocated with the layout it was made with.
+        unsafe {
+            for _ in 0..4000 {
+                match next(4) {
+                    0 | 1 => {
+                        let l = Layout::from_size_align(sizes[next(sizes.len())], aligns[next(4)])
+                            .unwrap();
+                        let p = if next(2) == 0 {
+                            a.alloc(l)
+                        } else {
+                            a.alloc_zeroed(l)
+                        };
+                        assert!(!p.is_null());
+                        live.push((p, l));
+                    }
+                    2 if !live.is_empty() => {
+                        let (p, l) = live.swap_remove(next(live.len()));
+                        let size = sizes[next(sizes.len())];
+                        let q = a.realloc(p, l, size);
+                        assert!(!q.is_null());
+                        live.push((q, Layout::from_size_align(size, l.align()).unwrap()));
+                    }
+                    _ if !live.is_empty() => {
+                        let (p, l) = live.swap_remove(next(live.len()));
+                        a.dealloc(p, l);
+                    }
+                    _ => {}
+                }
+                assert_eq!(a.overhead(), sum(&live));
+            }
+            for (p, l) in live.drain(..) {
+                a.dealloc(p, l);
+            }
+        }
+        assert_eq!((a.used(), a.overhead(), a.internal()), (0, 0, 0));
     }
 
     #[test]
