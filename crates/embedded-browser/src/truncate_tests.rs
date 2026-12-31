@@ -172,7 +172,7 @@ fn an_image_over_the_ledger_gets_the_placeholder() {
 
 #[test]
 fn a_stylesheet_over_the_ledger_is_dropped() {
-    let rules: String = (0..4000).map(|i| format!(".c{i}{{color:red}}")).collect();
+    let rules: String = (0..6000).map(|i| format!(".c{i}{{color:red}}")).collect();
     let page = b"<link rel=stylesheet href=s.css><body style='margin:0'><p>x</p>".to_vec();
     let url = site(
         "css",
@@ -185,7 +185,7 @@ fn a_stylesheet_over_the_ledger_is_dropped() {
         ],
     );
     let mut config = Config::default();
-    // The sheet's 4001 rules cost 5.2 MB, more than the budget has left.
+    // The sheet's 6001 rules are charged about 4.2 MB, more than the budget has left.
     config.limits.page_heap = 3 << 20;
     let mut b = open(&url, config);
     b.invalidate();
