@@ -32,13 +32,10 @@ impl HeapRegion {
     }
 }
 
-/// [`embedded_browser::Limits::block_cost`] on ESP-IDF's heap: what the allocator adds to each
-/// block beyond its size. TLSF keeps a 4-byte size word in every used block and rounds requests
-/// up to 4 bytes and to its 12-byte minimum block; the average over a page's blocks is about
-/// 6 to 8 bytes (`tools/measure`'s `tlsf_cost` prices it block by block; Home Assistant's total
-/// is 0.3 to 0.4 MB, docs/js/ha-fit.md). Not measured on a board: 8 is the upper end. The
-/// rounding of larger blocks to TLSF's second-level classes (a 32nd of their size) is not in it.
-pub const BLOCK_COST: usize = 8;
+// The per-block cost of ESP-IDF's TLSF is `embedded_browser::alloc::tlsf_overhead`, which the
+// boards pass to `counting_allocator!`: it is pure arithmetic, shared with `tools/measure`, so it
+// lives in the core. Measured on wasm32: Home Assistant 5.6 to 6.8 B a block, image pages 32 to
+// 33 B (TLSF rounds large requests up to a class). Not measured on a board.
 
 /// [`embedded_browser::Limits::connection_bytes`]: what C takes per open request or stream of
 /// the page, which the count of Rust's bytes cannot see. A TLS session with 16 KB record

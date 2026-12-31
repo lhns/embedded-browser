@@ -23,7 +23,7 @@ mod transfer;
 pub mod touch;
 
 pub use heap::{
-    AlarmLines, BLOCK_COST, CONNECTION_BYTES, HeapRegion, HeapReport, heap_alarm, set_alarm_lines,
+    AlarmLines, CONNECTION_BYTES, HeapRegion, HeapReport, heap_alarm, set_alarm_lines,
 };
 pub use net::{EspNet, EspNetConfig};
 pub use panel::EspLcdPanel;

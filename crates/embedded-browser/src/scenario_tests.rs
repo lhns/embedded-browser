@@ -42,7 +42,7 @@ pub(crate) mod model {
         extra: usize,
         rust: usize,
         c: usize,
-        blocks: usize,
+        overhead: usize,
         internal: usize,
         internal_deficit: usize,
         largest_block: Option<usize>,
@@ -56,6 +56,7 @@ pub(crate) mod model {
         spike: usize,
         transient: usize,
         transient_fresh: bool,
+        most: usize,
     }
 
     thread_local! {
@@ -165,7 +166,20 @@ pub(crate) mod model {
                 s.rust += bytes;
                 s.arm = None;
             }
-            total(s)
+            let t = total(s);
+            if !s.tracking {
+                s.most = s.most.max(t);
+            }
+            t
+        })
+    }
+
+    /// The most the page's bytes reached at a reading outside a render since the last call (what
+    /// a layout made before a check could cut it).
+    pub(crate) fn take_most_page_bytes() -> usize {
+        with(|s| {
+            let fixed = PROCESS + s.outside + if s.doc { DOC_FIXED } else { 0 };
+            std::mem::take(&mut s.most).saturating_sub(fixed)
         })
     }
 
@@ -173,7 +187,7 @@ pub(crate) mod model {
     pub(crate) fn hooks() -> crate::alloc::HeapHooks {
         crate::alloc::HeapHooks {
             used: used_rust,
-            blocks,
+            overhead,
             internal,
             track_peak: track,
             peak,
@@ -218,13 +232,14 @@ pub(crate) mod model {
         with(|s| s.internal_deficit = bytes);
     }
 
-    /// Live blocks, and of the Rust bytes those below the always-internal size.
-    pub(crate) fn set_blocks(blocks: usize, internal: usize) {
-        with(|s| (s.blocks, s.internal) = (blocks, internal));
+    /// What the device allocator adds to the live blocks, and of the Rust bytes those below the
+    /// always-internal size.
+    pub(crate) fn set_overhead(overhead: usize, internal: usize) {
+        with(|s| (s.overhead, s.internal) = (overhead, internal));
     }
 
-    pub(crate) fn blocks() -> usize {
-        with(|s| s.blocks)
+    pub(crate) fn overhead() -> usize {
+        with(|s| s.overhead)
     }
 
     pub(crate) fn internal() -> usize {
@@ -287,8 +302,14 @@ pub(crate) fn config() -> Config {
 /// Rows a page of `bytes` of the estimate holds, from the marginal row of a plain run (no
 /// reading) and the page's fixed part.
 fn rows_for(bytes: usize) -> usize {
+    let (per, fixed) = row_cost();
+    bytes.saturating_sub(fixed) / per
+}
+
+/// The estimate's marginal row and a page's fixed part, from a plain run (no reading).
+fn row_cost() -> (usize, usize) {
     static COST: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
-    let (per, fixed) = *COST.get_or_init(|| {
+    *COST.get_or_init(|| {
         let ledger = |n| {
             let url = page("per-row", n);
             let mut b = Browser::new(Config::default(), FileNet::default());
@@ -299,8 +320,7 @@ fn rows_for(bytes: usize) -> usize {
         let (a, b) = (ledger(400), ledger(800));
         let per = (b - a) / 400;
         (per, a - 400 * per)
-    });
-    bytes.saturating_sub(fixed) / per
+    })
 }
 
 /// Rows the page shows: text nodes of rows whose element is displayed.
@@ -1001,6 +1021,65 @@ fn an_estimate_that_over_charges_cuts_no_earlier_than_the_estimate() {
     assert_eq!(shown_rows(&b), shown_rows(&plain));
 }
 
+/// A page of `shown` bytes of rows by the estimate that hold `factor` percent of it
+/// (`set_factor`), with a hidden section of `rows` rows, each holding `extra` bytes the estimate
+/// does not see (`data-bytes`).
+fn over_charged_with_section(
+    name: &str,
+    shown: usize,
+    factor: usize,
+    rows: usize,
+    extra: usize,
+) -> (Browser<FileNet>, Rc<RefCell<Vec<String>>>) {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(shown));
+    html += "<div id=h style=\"display:none\">";
+    for i in 0..rows {
+        html += &format!(
+            "<p data-bytes={extra}>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
+        );
+    }
+    html += "</div>";
+    let url = write_page(name, &html);
+    let mut b = Browser::new(config(), FileNet::default());
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let sink = lines.clone();
+    b.set_logger(move |l| sink.borrow_mut().push(l.message));
+    model::set_factor(factor);
+    b.load(&url);
+    settle(&mut b);
+    paint(&mut b);
+    settle(&mut b);
+    (b, lines)
+}
+
+/// Guard for the parked `eng-real-bytes-at-cut` (docs/js/budget-gap.md, ADR 0030 amendment
+/// 2026-12-21): the cut must not lend the estimate's surplus on what is laid out to what is
+/// not. Here the rows laid out hold 30 % of their estimate and a hidden section, shown later,
+/// its whole estimate (the rest as `data-bytes`). Charged at its full estimate, the section
+/// leaves the page and its paint's room within the budget at every reading, the one right
+/// after the layout that shows it included. Scaling it by the laid-out ratio peaked past
+/// 14 MB on a 9 MB budget; lending the surplus of the laid-out page (hidden content's charge
+/// included) at 9.73 MB.
+#[test]
+fn a_section_heavier_than_the_laid_out_page_is_not_admitted_at_its_ratio() {
+    let (per, _) = row_cost();
+    let (mut b, lines) =
+        over_charged_with_section("heavier", 3 * MB, 30, rows_for(9 * MB), per * 7 / 10);
+    model::take_most_page_bytes();
+    show(&mut b, "h");
+    settle(&mut b);
+    let most = model::take_most_page_bytes();
+    let measured = (lines.borrow().iter())
+        .filter(|m| m.contains("by measurement"))
+        .count();
+    assert_eq!(measured, 0, "{:?}", lines.borrow());
+    assert!(
+        most + engine::HEADROOM <= budget(),
+        "{most} past the budget less the paint's room after the layout that showed it"
+    );
+}
+
 /// Below a soft line growth is refused at once (the scripts' room, a subresource's start) and
 /// it comes back with the line; below a hard line the page is cut at the next settled reading,
 /// by the deficit on a PSRAM line, and on an internal line only if the page's internal bytes
@@ -1045,14 +1124,14 @@ fn the_alarm_refuses_growth_below_a_soft_line_and_cuts_below_a_hard_one() {
     model::set_c(0);
     b.engine.mark_dirty();
     settle(&mut b);
-    model::set_blocks(1000, 50 << 10);
+    model::set_overhead(8000, 50 << 10);
     model::set_internal_deficit(200 << 10);
     b.engine.mark_dirty();
     settle(&mut b);
     assert_eq!(shown_rows(&b), cut, "cut for bytes it does not hold");
     assert_eq!(b.engine.script_room_for_test(), 0, "growth stays refused");
     // One it can: cut by the deficit.
-    model::set_blocks(1000, 400 << 10);
+    model::set_overhead(8000, 400 << 10);
     b.engine.mark_dirty();
     settle(&mut b);
     assert!(shown_rows(&b) < cut);
@@ -1189,23 +1268,22 @@ fn a_persistent_hard_deficit_cuts_once() {
 }
 
 /// The device allocator's per-block cost counts in the page's bytes: 40 000 blocks at 64 bytes
-/// are 2.5 MB beside a page that would fit without them.
+/// (2.5 MB of overhead) beside a page that would fit without them.
 #[test]
 fn the_cost_of_each_block_counts() {
     let mut html = String::from("<!doctype html><body>");
     fill_rows(&mut html, 0, rows_for(7 * MB));
     let url = write_page("blocks", &html);
-    let load = |blocks: usize| {
-        let mut config = config();
-        config.limits.block_cost = 64;
+    let load = |overhead: usize| {
+        let config = config();
         let mut b = Browser::new(config, FileNet::default());
         b.load(&url);
-        model::set_blocks(blocks, 0);
+        model::set_overhead(overhead, 0);
         settle(&mut b);
         shown_rows(&b)
     };
     let without = load(0);
-    let with = load(40_000);
+    let with = load(40_000 * 64);
     assert_eq!(without, rows_for(7 * MB), "fits without the blocks");
     assert!(with < without, "{with} rows with the blocks' cost");
 }

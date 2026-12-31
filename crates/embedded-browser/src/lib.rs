@@ -404,10 +404,6 @@ pub struct Limits {
     /// JS time per tick for timers and other queued tasks, in ms (docs/js/j2-design.md,
     /// section 1). Page scripts and events in the same tick count against it.
     pub js_tick_ms: u32,
-    /// What the device allocator adds to each live block beyond its size (TLSF's header,
-    /// ESP-IDF's poisoning words): the measured check counts `blocks * block_cost` more bytes.
-    /// 0 on a host, where the counted size is what is held.
-    pub block_cost: usize,
     /// What the C side takes per open connection of the page (a TLS session's record buffers,
     /// lwIP's and the Wi-Fi driver's), which the count of Rust's bytes cannot see: charged on
     /// the spending side of the budget for each request and stream in flight. 0 on a host.
@@ -431,7 +427,6 @@ impl Default for Limits {
             js_heap: 3 << 19, // 1.5 MB
             script_bytes: 512 << 10,
             js_tick_ms: 30,
-            block_cost: 0,
             connection_bytes: 0,
         }
     }

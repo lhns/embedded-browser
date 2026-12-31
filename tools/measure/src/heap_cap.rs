@@ -268,6 +268,9 @@ fn page_as<P: PanelPixel>(args: &[String]) {
     let (kb_engine, kb_total, kb_bytes) = kb.map_or((-1, -1, -1), |(s, bytes)| {
         (rel(s.engine_peak), rel(s.peak), bytes as isize)
     });
+    // What ESP-IDF's TLSF adds to the blocks live at the peak (`tlsf_cost`), against
+    // what the boards' measured check adds through `alloc::tlsf_overhead` (ADR 0030).
+    let device_over = a.device_at_peak - a.peak;
     let (a, settled) = (a.with_peak(parsed), settled.with_peak(parsed));
     println!(
         "page={} engine_peak={} strip={} strip_max={strip_max} total_peak={} \
@@ -275,7 +278,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
          settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
          c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
          c_text_nodes={} c_ws_text_nodes={} c_text={} c_longest_block={} c_inline_roots={} \
-         c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={} kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
+         c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={} kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes} device_over_at_peak={device_over}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,

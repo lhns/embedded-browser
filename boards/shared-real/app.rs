@@ -33,7 +33,8 @@ use esp_idf_svc::wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWif
 embedded_browser::counting_allocator!(
     heap_hooks,
     std::alloc::System,
-    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize,
+    embedded_browser::alloc::tlsf_overhead
 );
 
 /// Shown when NVS has no `url`: a LAN page by its mDNS name over plain HTTP.
@@ -101,7 +102,6 @@ pub fn run(mut board: Board) -> ! {
     // free sizes by capability.
     board.config.heap = Some(heap_hooks());
     board.config.heap_alarm = Some(embedded_browser_esp::heap_alarm);
-    board.config.limits.block_cost = embedded_browser_esp::BLOCK_COST;
     board.config.limits.connection_bytes = embedded_browser_esp::CONNECTION_BYTES;
     // Kept for the whole run: dropping it stops Wi-Fi.
     let _wifi = match &settings.wifi {
