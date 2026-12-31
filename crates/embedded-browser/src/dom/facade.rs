@@ -466,21 +466,22 @@ impl DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(self.parse_refused(nodes, depth));
         }
-        // The sheets of `<style>`s it makes: the element's own text, or those the markup holds.
+        // The sheets of `<style>`s it makes, where they go: the element's own text, or those
+        // the markup holds (Blitz parses a detached `<style>`'s sheet too).
         let style_plan = match style_text(self.doc, id) {
             Some(_) => self.style_room(vec![StyleChange {
                 id,
+                at: id,
                 css: html.to_owned(),
                 joining: false,
             }])?,
             None => Vec::new(),
         };
-        let sheets = if style_plan.is_empty() && self.connected(id) {
-            style_blocks(html)
+        let sheets: usize = match style_plan.is_empty() {
+            true => style_blocks(html)
                 .map(|css| style_cost(self.doc, id, css))
-                .sum()
-        } else {
-            0
+                .sum(),
+            false => 0,
         };
         self.room_for_nodes(
             nodes,
@@ -550,6 +551,13 @@ impl DomFacade<'_> {
             }
             return Err(DomError::HeapExhausted);
         };
+        self.style_charged(style_plan);
+        if sheets > 0 {
+            let plan = (self.styles_in(&new, id).into_iter())
+                .map(|c| (c.id, 0, style_cost(self.doc, c.id, &c.css)))
+                .collect();
+            self.style_charged(plan);
+        }
         let mut written = 0;
         for &i in &ids {
             if let Some(n) = self.doc.get_node(i) {
@@ -665,6 +673,7 @@ impl DomFacade<'_> {
                 .into_iter()
                 .map(|(id, css)| StyleChange {
                     id,
+                    at: id,
                     css,
                     joining: false,
                 })
@@ -869,13 +878,14 @@ impl DomFacade<'_> {
         {
             styles.push(StyleChange {
                 id: pid,
+                at: pid,
                 css,
                 joining: false,
             });
         }
-        if self.connected(pid) {
-            styles.extend(self.styles_in(&moving));
-        }
+        // Priced where they go (a page's or a shadow tree's sheet), charged once: a `<style>`
+        // filled while detached is charged again only by what it grows.
+        styles.extend(self.styles_in(&moving, pid));
         let plan = self.style_room(styles)?;
         // Joining the document charges what a node's written bytes add to its detached charge.
         if self.connected(pid) {
@@ -1383,26 +1393,7 @@ impl Dom for DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(self.parse_refused(nodes, depth));
         }
-        // The sheets of `<style>`s it makes: the element's own text, or those the markup holds.
-        let style_plan = match style_text(self.doc, id) {
-            Some(_) => self.style_room(vec![StyleChange {
-                id,
-                css: html.to_owned(),
-                joining: false,
-            }])?,
-            None => Vec::new(),
-        };
-        let sheets = if style_plan.is_empty() && self.connected(id) {
-            style_blocks(html)
-                .map(|css| style_cost(self.doc, id, css))
-                .sum()
-        } else {
-            0
-        };
-        self.room_for_nodes(
-            nodes,
-            nodes * cost::detached_unit() + 2 * html.len() + sheets,
-        )?;
+        self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
         // A refused write leaves the charge as it was: the old children are back where they
         // were counted (or, after a recount on the way, recounted there).
         let before = (self.st.detached, self.st.written_connected, self.st.fresh);
@@ -1424,18 +1415,6 @@ impl Dom for DomFacade<'_> {
                 self.settle();
             }
             return Err(e);
-        }
-        self.style_charged(style_plan);
-        if sheets > 0 {
-            let kids = self
-                .doc
-                .get_node(id)
-                .map(|n| n.children.to_vec())
-                .unwrap_or_default();
-            let plan = (self.styles_in(&kids).into_iter())
-                .map(|c| (c.id, 0, style_cost(self.doc, c.id, &c.css)))
-                .collect();
-            self.style_charged(plan);
         }
         if self.st.recording {
             let added: Vec<NodeHandle> = self

@@ -827,3 +827,27 @@ fn a_style_a_script_fills_is_charged_its_sheet() {
     assert_eq!(d.set_text(s, &rules(200)), Err(DomError::HeapExhausted));
     assert_eq!(d.text(s), rules(10));
 }
+
+/// A `<style>` filled while detached and then put into a shadow root (what Lit does) is
+/// charged once, as a shadow tree's sheet: its fill as a page sheet, then the lower charge.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_style_filled_then_put_in_a_shadow_root_is_charged_once() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let rules: String = (0..100).map(|i| format!(".c{i} {{ border: 0 }}")).collect();
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let base = d.st.style_bytes;
+    let s = d.create_element("style").unwrap();
+    d.set_text(s, &rules).unwrap();
+    let filled = d.st.style_bytes - base;
+    d.insert_before(root, s, None).unwrap();
+    let put = d.st.style_bytes - base;
+    assert!(put < filled, "{put} {filled}");
+    assert_eq!(put, cost::shadow_style_cost(rules.as_bytes()));
+}

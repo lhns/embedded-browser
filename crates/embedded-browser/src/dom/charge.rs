@@ -282,6 +282,8 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
 /// script made it, so no parse charged it).
 pub(super) struct StyleChange {
     pub id: NodeId,
+    /// Where it is or goes: what decides whether it is a page's sheet or a shadow tree's.
+    pub at: NodeId,
     pub css: String,
     pub joining: bool,
 }
@@ -309,7 +311,7 @@ impl DomFacade<'_> {
                     (now, now)
                 }
             };
-            let new = style_cost(self.doc, c.id, &c.css);
+            let new = style_cost(self.doc, c.at, &c.css);
             grow += new.saturating_sub(old);
             plan.push((c.id, base, new));
         }
@@ -333,8 +335,8 @@ impl DomFacade<'_> {
         self.sync();
     }
 
-    /// The `<style>`s of the subtrees at `roots`, with their texts, as joining the page.
-    pub(super) fn styles_in(&self, roots: &[NodeId]) -> Vec<StyleChange> {
+    /// The `<style>`s of the subtrees at `roots`, with their texts, as going to `at`.
+    pub(super) fn styles_in(&self, roots: &[NodeId], at: NodeId) -> Vec<StyleChange> {
         let mut ids = Vec::new();
         for &r in roots {
             subtree_ids(self.doc, r, &mut ids);
@@ -344,6 +346,7 @@ impl DomFacade<'_> {
                 let css = style_text(self.doc, id)?;
                 Some(StyleChange {
                     id,
+                    at,
                     css,
                     joining: !self.st.styles.contains_key(&id),
                 })
