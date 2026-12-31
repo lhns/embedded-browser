@@ -56,6 +56,7 @@ pub(crate) mod model {
         spike: usize,
         transient: usize,
         transient_fresh: bool,
+        most: usize,
     }
 
     thread_local! {
@@ -165,7 +166,20 @@ pub(crate) mod model {
                 s.rust += bytes;
                 s.arm = None;
             }
-            total(s)
+            let t = total(s);
+            if !s.tracking {
+                s.most = s.most.max(t);
+            }
+            t
+        })
+    }
+
+    /// The most the page's bytes reached at a reading outside a render since the last call (what
+    /// a layout made before a check could cut it).
+    pub(crate) fn take_most_page_bytes() -> usize {
+        with(|s| {
+            let fixed = PROCESS + s.outside + if s.doc { DOC_FIXED } else { 0 };
+            std::mem::take(&mut s.most).saturating_sub(fixed)
         })
     }
 
@@ -287,8 +301,14 @@ pub(crate) fn config() -> Config {
 /// Rows a page of `bytes` of the estimate holds, from the marginal row of a plain run (no
 /// reading) and the page's fixed part.
 fn rows_for(bytes: usize) -> usize {
+    let (per, fixed) = row_cost();
+    bytes.saturating_sub(fixed) / per
+}
+
+/// The estimate's marginal row and a page's fixed part, from a plain run (no reading).
+fn row_cost() -> (usize, usize) {
     static COST: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
-    let (per, fixed) = *COST.get_or_init(|| {
+    *COST.get_or_init(|| {
         let ledger = |n| {
             let url = page("per-row", n);
             let mut b = Browser::new(Config::default(), FileNet::default());
@@ -299,8 +319,7 @@ fn rows_for(bytes: usize) -> usize {
         let (a, b) = (ledger(400), ledger(800));
         let per = (b - a) / 400;
         (per, a - 400 * per)
-    });
-    bytes.saturating_sub(fixed) / per
+    })
 }
 
 /// Rows the page shows: text nodes of rows whose element is displayed.
@@ -999,6 +1018,65 @@ fn an_estimate_that_over_charges_cuts_no_earlier_than_the_estimate() {
     settle(&mut b);
     assert!(has_note(&plain), "the estimate alone cuts this page");
     assert_eq!(shown_rows(&b), shown_rows(&plain));
+}
+
+/// A page of `shown` bytes of rows by the estimate that hold `factor` percent of it
+/// (`set_factor`), with a hidden section of `rows` rows, each holding `extra` bytes the estimate
+/// does not see (`data-bytes`).
+fn over_charged_with_section(
+    name: &str,
+    shown: usize,
+    factor: usize,
+    rows: usize,
+    extra: usize,
+) -> (Browser<FileNet>, Rc<RefCell<Vec<String>>>) {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(shown));
+    html += "<div id=h style=\"display:none\">";
+    for i in 0..rows {
+        html += &format!(
+            "<p data-bytes={extra}>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
+        );
+    }
+    html += "</div>";
+    let url = write_page(name, &html);
+    let mut b = Browser::new(config(), FileNet::default());
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let sink = lines.clone();
+    b.set_logger(move |l| sink.borrow_mut().push(l.message));
+    model::set_factor(factor);
+    b.load(&url);
+    settle(&mut b);
+    paint(&mut b);
+    settle(&mut b);
+    (b, lines)
+}
+
+/// Guard for the parked `eng-real-bytes-at-cut` (docs/js/budget-gap.md, ADR 0030 amendment
+/// 2026-12-21): the cut must not lend the estimate's surplus on what is laid out to what is
+/// not. Here the rows laid out hold 30 % of their estimate and a hidden section, shown later,
+/// its whole estimate (the rest as `data-bytes`). Charged at its full estimate, the section
+/// leaves the page and its paint's room within the budget at every reading, the one right
+/// after the layout that shows it included. Scaling it by the laid-out ratio peaked past
+/// 14 MB on a 9 MB budget; lending the surplus of the laid-out page (hidden content's charge
+/// included) at 9.73 MB.
+#[test]
+fn a_section_heavier_than_the_laid_out_page_is_not_admitted_at_its_ratio() {
+    let (per, _) = row_cost();
+    let (mut b, lines) =
+        over_charged_with_section("heavier", 3 * MB, 30, rows_for(9 * MB), per * 7 / 10);
+    model::take_most_page_bytes();
+    show(&mut b, "h");
+    settle(&mut b);
+    let most = model::take_most_page_bytes();
+    let measured = (lines.borrow().iter())
+        .filter(|m| m.contains("by measurement"))
+        .count();
+    assert_eq!(measured, 0, "{:?}", lines.borrow());
+    assert!(
+        most + engine::HEADROOM <= budget(),
+        "{most} past the budget less the paint's room after the layout that showed it"
+    );
 }
 
 /// Below a soft line growth is refused at once (the scripts' room, a subresource's start) and
