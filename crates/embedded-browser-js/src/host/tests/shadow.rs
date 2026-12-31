@@ -632,8 +632,10 @@ fn distinct_adopted_lists_are_charged_and_refused_past_the_room() {
     );
 }
 
-/// `<style>` elements with distinct text in shadow trees build distinct cascade data too: past
-/// the room the engine leaves their rules out instead of building more.
+/// `<style>` elements with distinct text in shadow trees build distinct sheets and cascade data
+/// too: past the room the write that makes one is refused (its sheet is charged at the write),
+/// and the engine builds no cascade data past what is left (here the sheets, written in one
+/// task, take it all before the first flush).
 #[test]
 fn distinct_shadow_styles_stop_building_cascade_data_past_the_room() {
     let mut p = open("<div id=app></div>");
@@ -661,8 +663,9 @@ fn distinct_shadow_styles_stop_building_cascade_data_past_the_room() {
          console.log(hosts.length, w(hosts[0]), w(hosts[hosts.length - 1]) === 33);",
     );
     let made: usize = lines[0].parse().unwrap();
-    assert!(made > 10, "{:?}", p.lines());
-    assert_eq!(after, [format!("{made} 33 false")], "{:?}", p.lines());
+    assert!(made > 10 && made < 150, "{:?}", p.lines());
+    assert!(after[0].starts_with(&format!("{made} ")), "{:?}", p.lines());
+    assert!(after[0].ends_with(" false"), "{:?}", p.lines());
 }
 
 /// The review's random shadow DOM operations (attach, move, slots, sheets, events, clones,

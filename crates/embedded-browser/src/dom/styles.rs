@@ -82,6 +82,12 @@ impl StyleSheets {
         added.saturating_sub(freed)
     }
 
+    /// Whether a shared sheet of hash `h` is in use.
+    #[cfg(feature = "shadow-dom")]
+    pub fn shares(&self, h: u64) -> bool {
+        self.refs(h) > 0
+    }
+
     fn refs(&self, h: u64) -> usize {
         self.shared.get(&h).map_or(0, |&(n, _, _)| n)
     }
@@ -220,6 +226,15 @@ impl DomFacade<'_> {
             .map(|w| {
                 let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
                 grow += self.st.styles.growth(w.id, key, cost, uses);
+                // A new shadow sheet's list builds cascade data at the next flush, which the
+                // engine's lists charge then: it must fit now too, or the sheet would be made
+                // and its rules left out.
+                #[cfg(feature = "shadow-dom")]
+                if let Key::Shared(h) = key
+                    && !self.st.styles.shares(h)
+                {
+                    grow += cost::cascade_cost(1, cost::count_selectors(w.css.as_bytes()));
+                }
                 (w.id, key, cost, uses)
             })
             .collect();
