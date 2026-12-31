@@ -164,6 +164,7 @@ pub(crate) fn count_rules(css: &[u8]) -> usize {
 /// Selectors of a stylesheet: each comma-separated selector of a rule's prelude (outside
 /// parentheses, strings and comments) counts, as each is its own entry in the cascade data;
 /// an at-rule's block counts one. An upper bound: commas in at-rule preludes count too.
+#[cfg(any(test, feature = "shadow-dom"))]
 pub(crate) fn count_selectors(css: &[u8]) -> usize {
     css_counts(css).selectors
 }
@@ -246,7 +247,7 @@ pub fn inline_sheets_cost(doc: &BaseDocument) -> usize {
             continue;
         };
         match node.element_data() {
-            Some(e) if e.name.local.as_ref() == "style" => {
+            Some(e) if &*e.name.local == "style" => {
                 let mut css = Vec::new();
                 for &k in &node.children {
                     if let Some(t) = doc.get_node(k).and_then(Node::text_data) {
