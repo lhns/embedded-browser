@@ -466,7 +466,26 @@ impl DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(self.parse_refused(nodes, depth));
         }
-        self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
+        // The sheets of `<style>`s it makes: the element's own text, or those the markup holds.
+        let style_plan = match style_text(self.doc, id) {
+            Some(_) => self.style_room(vec![StyleChange {
+                id,
+                css: html.to_owned(),
+                joining: false,
+            }])?,
+            None => Vec::new(),
+        };
+        let sheets = if style_plan.is_empty() && self.connected(id) {
+            style_blocks(html)
+                .map(|css| style_cost(self.doc, id, css))
+                .sum()
+        } else {
+            0
+        };
+        self.room_for_nodes(
+            nodes,
+            nodes * cost::detached_unit() + 2 * html.len() + sheets,
+        )?;
         let detached = !self.connected(id);
         let before = self.doc.get_node(id).map_or(0, |n| n.children.len());
         let (new, ids) = self.quietly(|s| {
@@ -633,6 +652,27 @@ impl DomFacade<'_> {
             return Ok(());
         };
         let id = id_of(node);
+        // A `<style>`'s sheet follows its text: the element's own, or its text child's.
+        let style = match &n.data {
+            NodeData::Text(_) => n
+                .parent
+                .and_then(|p| Some((p, self.style_text_with(p, Some(id), text)?))),
+            NodeData::Element(_) => style_text(self.doc, id).map(|_| (id, text.to_owned())),
+            _ => None,
+        };
+        let plan = self.style_room(
+            style
+                .into_iter()
+                .map(|(id, css)| StyleChange {
+                    id,
+                    css,
+                    joining: false,
+                })
+                .collect(),
+        )?;
+        let Some(n) = self.node(node) else {
+            return Ok(());
+        };
         match &n.data {
             NodeData::Text(t) => {
                 let was = self.st.recording.then(|| t.content.clone());
@@ -755,6 +795,7 @@ impl DomFacade<'_> {
             }
             _ => {}
         }
+        self.style_charged(plan);
         self.st.touch();
         // Text put into a script JS made (on the script, or on its text child) makes it ready.
         #[cfg(feature = "js-modules")]
@@ -820,6 +861,22 @@ impl DomFacade<'_> {
         } else {
             0
         };
+        // Sheets: text that goes into a `<style>`, and the `<style>`s that join the page.
+        let mut styles = Vec::new();
+        if nk == Some(NodeKind::Text)
+            && let Some(t) = self.node(node).and_then(Node::text_data)
+            && let Some(css) = self.style_text_with(pid, None, &t.content.to_string())
+        {
+            styles.push(StyleChange {
+                id: pid,
+                css,
+                joining: false,
+            });
+        }
+        if self.connected(pid) {
+            styles.extend(self.styles_in(&moving));
+        }
+        let plan = self.style_room(styles)?;
         // Joining the document charges what a node's written bytes add to its detached charge.
         if self.connected(pid) {
             let extra: usize = units
@@ -845,6 +902,7 @@ impl DomFacade<'_> {
         for (c, was, cost, written) in measured {
             self.moved(c, was, cost, written);
         }
+        self.style_charged(plan);
         if self.st.recording
             && let (Some(&first), Some(&last)) = (moving.first(), moving.last())
         {
@@ -1325,7 +1383,26 @@ impl Dom for DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(self.parse_refused(nodes, depth));
         }
-        self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
+        // The sheets of `<style>`s it makes: the element's own text, or those the markup holds.
+        let style_plan = match style_text(self.doc, id) {
+            Some(_) => self.style_room(vec![StyleChange {
+                id,
+                css: html.to_owned(),
+                joining: false,
+            }])?,
+            None => Vec::new(),
+        };
+        let sheets = if style_plan.is_empty() && self.connected(id) {
+            style_blocks(html)
+                .map(|css| style_cost(self.doc, id, css))
+                .sum()
+        } else {
+            0
+        };
+        self.room_for_nodes(
+            nodes,
+            nodes * cost::detached_unit() + 2 * html.len() + sheets,
+        )?;
         // A refused write leaves the charge as it was: the old children are back where they
         // were counted (or, after a recount on the way, recounted there).
         let before = (self.st.detached, self.st.written_connected, self.st.fresh);
@@ -1347,6 +1424,18 @@ impl Dom for DomFacade<'_> {
                 self.settle();
             }
             return Err(e);
+        }
+        self.style_charged(style_plan);
+        if sheets > 0 {
+            let kids = self
+                .doc
+                .get_node(id)
+                .map(|n| n.children.to_vec())
+                .unwrap_or_default();
+            let plan = (self.styles_in(&kids).into_iter())
+                .map(|c| (c.id, 0, style_cost(self.doc, c.id, &c.css)))
+                .collect();
+            self.style_charged(plan);
         }
         if self.st.recording {
             let added: Vec<NodeHandle> = self
@@ -1977,4 +2066,24 @@ impl DomFacade<'_> {
             })
             .map(handle)
     }
+}
+
+/// The texts of the `<style>` elements in `html` (up to the next `</style`, any case).
+fn style_blocks(html: &str) -> impl Iterator<Item = &str> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<style") {
+        let open = at + i;
+        let Some(gt) = lower[open..].find('>') else {
+            break;
+        };
+        let body = open + gt + 1;
+        let end = lower[body..]
+            .find("</style")
+            .map_or(html.len(), |e| body + e);
+        out.push((body, end));
+        at = end;
+    }
+    out.into_iter().map(move |(a, b)| &html[a..b])
 }

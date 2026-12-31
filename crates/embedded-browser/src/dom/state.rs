@@ -202,6 +202,11 @@ pub(crate) struct DomState {
     /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
     pub cssom: std::collections::BTreeMap<NodeId, Owner>,
     pub cssom_bytes: usize,
+    /// The sheets of connected `<style>`s a script wrote or connected (`charge.rs`,
+    /// `style_charges`), by element: what the parse charged for it (a parsed `<style>`'s sheet is
+    /// in the engine's rules) and what it holds now; `style_bytes` is the sum beyond the former.
+    pub styles: std::collections::HashMap<NodeId, (usize, usize)>,
+    pub style_bytes: usize,
     /// The last rule id given out.
     pub cssom_next: u64,
     /// `document.styleSheets`'s owners in tree order, with the sheet generation and the `tree`
@@ -270,7 +275,8 @@ impl DomState {
             {
                 0
             }
-        } + self.cssom_bytes;
+        } + self.cssom_bytes
+            + self.style_bytes;
         self.detached + 2 * self.written_connected + self.fresh + sheets
     }
 
@@ -356,6 +362,21 @@ impl DomState {
         }
         self.fresh = 0;
         self.cssom_recount(doc);
+        // A `<style>` that left the page, or lost text, holds less.
+        self.styles.retain(|&id, (_, charge)| {
+            let Some(css) = super::style_text(doc, id)
+                .filter(|_| doc.get_node(id).is_some_and(|n| n.flags.is_in_document()))
+            else {
+                return false;
+            };
+            *charge = (*charge).min(super::style_cost(doc, id, &css));
+            true
+        });
+        self.style_bytes = self
+            .styles
+            .values()
+            .map(|&(b, c)| c.saturating_sub(b))
+            .sum();
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and
