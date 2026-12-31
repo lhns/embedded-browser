@@ -560,8 +560,8 @@ impl DomFacade<'_> {
         if sheets > 0 {
             let plan = (self.styles_in(&new, id).into_iter())
                 .map(|w| {
-                    let (key, cost) = sheet_at(self.doc, w.at, &w.css);
-                    (w.id, key, cost)
+                    let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
+                    (w.id, key, cost, uses)
                 })
                 .collect();
             self.style_charged(plan);
@@ -1306,8 +1306,8 @@ impl Dom for DomFacade<'_> {
         if sheet_bytes > 0 {
             let plan = (self.styles_in(&[new], new).into_iter())
                 .map(|w| {
-                    let (key, cost) = sheet_at(self.doc, w.at, &w.css);
-                    (w.id, key, cost)
+                    let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
+                    (w.id, key, cost, uses)
                 })
                 .collect();
             self.style_charged(plan);

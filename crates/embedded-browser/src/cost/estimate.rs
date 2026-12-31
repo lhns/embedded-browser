@@ -317,6 +317,14 @@ pub(crate) fn shadow_style_cost(css: &[u8]) -> usize {
     STYLE_SHEET + sheet_rules_cost(css, css_counts(css))
 }
 
+/// What each `<style>` of a shared shadow sheet holds beside it, per shadow root: 300 roots with
+/// one `<style>` of the same text held 3.1 KB a root more for 50 selectors, 7.0 KB for 200 and
+/// 23.3 KB for 800 (`measure page-gap`, wasm32; the sheet itself once): 1.8 KB and 28 B a
+/// selector.
+pub(crate) fn shadow_style_use_cost(css: &[u8]) -> usize {
+    2048 + 32 * css_counts(css).selectors
+}
+
 /// The inline sheets of a parsed document: every `<style>` in it (not in a template), counted
 /// from their texts.
 pub fn inline_sheets_cost(doc: &BaseDocument) -> usize {

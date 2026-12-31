@@ -850,7 +850,11 @@ fn a_style_filled_then_put_in_a_shadow_root_is_charged_once() {
     d.insert_before(root, s, None).unwrap();
     let put = d.st.styles.bytes - base;
     assert!(put < filled, "{put} {filled}");
-    assert_eq!(put, cost::shadow_style_cost(rules.as_bytes()));
+    let b = rules.as_bytes();
+    assert_eq!(
+        put,
+        cost::shadow_style_cost(b) + cost::shadow_style_use_cost(b)
+    );
 }
 
 /// Style text a script writes is charged as text where all text is; the sheet's charge holds no
@@ -870,7 +874,7 @@ fn a_written_styles_text_is_not_charged_twice() {
 }
 
 /// The engine shares one sheet among a shadow tree's `<style>`s of one text: 300 roots with the
-/// same 5 KB `<style>` are charged about one sheet.
+/// same 5 KB `<style>` are charged one sheet, and each root what it holds beside it.
 #[cfg(feature = "shadow-dom")]
 #[test]
 fn identical_shadow_styles_are_charged_one_sheet() {
@@ -890,12 +894,9 @@ fn identical_shadow_styles_are_charged_one_sheet() {
         d.set_text(s, &css).unwrap();
         d.insert_before(root, s, None).unwrap();
     }
-    let one = cost::shadow_style_cost(css.as_bytes());
-    assert!(
-        d.st.styles.bytes < 2 * one,
-        "{} for one of {one}",
-        d.st.styles.bytes
-    );
+    let b = css.as_bytes();
+    let (one, uses) = (cost::shadow_style_cost(b), cost::shadow_style_use_cost(b));
+    assert_eq!(d.st.styles.bytes, one + 300 * uses);
 }
 
 /// A parsed `<style>` is in the engine's rules: moving it (or what holds it) charges nothing

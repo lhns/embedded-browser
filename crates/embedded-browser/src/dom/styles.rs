@@ -6,7 +6,8 @@
 //!
 //! In the document each `<style>` has a sheet of its own; in a shadow tree the engine shares one
 //! sheet among the `<style>`s of the same text (shadow-dom.md), so those are counted once per
-//! distinct text. The text itself is charged where every text node is (written or detached
+//! distinct text, and each `<style>` that uses it for what its root holds beside
+//! (`cost::shadow_style_use_cost`). The text itself is charged where every text node is (written or detached
 //! bytes), so it is not counted here. A `<style>` the parse made is in the engine's rules: it
 //! is seeded with that charge as its base, so only what a script adds beyond it counts.
 //!
@@ -41,8 +42,8 @@ struct Elem {
 #[derive(Default)]
 pub(crate) struct StyleSheets {
     elems: HashMap<NodeId, Elem>,
-    /// Shared sheets: the `<style>`s of each and its cost.
-    shared: HashMap<u64, (usize, usize)>,
+    /// Shared sheets: the `<style>`s of each, its cost, and each use's.
+    shared: HashMap<u64, (usize, usize, usize)>,
     /// The charge: each own sheet beyond its base, each shared sheet once.
     pub bytes: usize,
 }
@@ -51,39 +52,44 @@ impl StyleSheets {
     fn held(&self, e: &Elem) -> usize {
         match e.key {
             Key::Own => e.cost.saturating_sub(e.base),
-            Key::Shared(h) => self.shared.get(&h).map_or(0, |&(_, c)| c),
+            Key::Shared(h) => self.shared.get(&h).map_or(0, |&(_, c, u)| c + u),
         }
     }
 
-    /// What the charge grows by if `id`'s sheet becomes `key`, `cost`.
-    pub fn growth(&self, id: NodeId, key: Key, cost: usize) -> usize {
+    /// What the charge grows by if `id`'s sheet becomes `key`, `cost`, `uses` (a shared
+    /// sheet's cost per use).
+    pub fn growth(&self, id: NodeId, key: Key, cost: usize, uses: usize) -> usize {
         let old = self.elems.get(&id).copied();
+        if old.is_some_and(|e| e.key == key && key != Key::Own) {
+            return 0;
+        }
         let freed = match old {
             Some(e @ Elem { key: Key::Own, .. }) => self.held(&e),
-            Some(
-                e @ Elem {
-                    key: Key::Shared(h),
-                    ..
-                },
-            ) if self.refs(h) == 1 && key != e.key => self.held(&e),
-            _ => 0,
+            Some(Elem {
+                key: Key::Shared(h),
+                ..
+            }) => self
+                .shared
+                .get(&h)
+                .map_or(0, |&(n, c, u)| u + if n == 1 { c } else { 0 }),
+            None => 0,
         };
         let added = match key {
             Key::Own => cost.saturating_sub(old.map_or(0, |e| e.base)),
-            Key::Shared(h) if self.refs(h) > 0 => 0,
-            Key::Shared(_) => cost,
+            Key::Shared(h) if self.refs(h) > 0 => uses,
+            Key::Shared(_) => cost + uses,
         };
         added.saturating_sub(freed)
     }
 
     fn refs(&self, h: u64) -> usize {
-        self.shared.get(&h).map_or(0, |&(n, _)| n)
+        self.shared.get(&h).map_or(0, |&(n, _, _)| n)
     }
 
-    /// `id`'s sheet is now `key`, `cost`.
-    pub fn set(&mut self, id: NodeId, key: Key, cost: usize) {
+    /// `id`'s sheet is now `key`, `cost` (`uses` per use of a shared one).
+    pub fn set(&mut self, id: NodeId, key: Key, cost: usize, uses: usize) {
         let base = self.remove(id).map_or(0, |e| e.base);
-        self.insert(id, Elem { key, cost, base });
+        self.insert(id, Elem { key, cost, base }, uses);
     }
 
     /// A `<style>` the parse made and charged (in the engine's rules).
@@ -95,18 +101,20 @@ impl StyleSheets {
                 cost,
                 base: cost,
             },
+            0,
         );
     }
 
-    fn insert(&mut self, id: NodeId, e: Elem) {
+    fn insert(&mut self, id: NodeId, e: Elem, uses: usize) {
         match e.key {
             Key::Own => self.bytes += e.cost.saturating_sub(e.base),
             Key::Shared(h) => {
-                let s = self.shared.entry(h).or_insert((0, e.cost));
+                let s = self.shared.entry(h).or_insert((0, e.cost, uses));
                 if s.0 == 0 {
                     self.bytes += s.1;
                 }
                 s.0 += 1;
+                self.bytes += s.2;
             }
         }
         self.elems.insert(id, e);
@@ -119,6 +127,7 @@ impl StyleSheets {
             Key::Shared(h) => {
                 if let Some(s) = self.shared.get_mut(&h) {
                     s.0 -= 1;
+                    self.bytes -= s.2;
                     if s.0 == 0 {
                         self.bytes -= s.1;
                         self.shared.remove(&h);
@@ -156,21 +165,24 @@ pub(crate) fn style_text(doc: &BaseDocument, id: NodeId) -> Option<String> {
     Some(css)
 }
 
-/// What a `<style>` with `css` holds at `at` (the element, or where it goes), without its text.
-pub(crate) fn sheet_at(doc: &BaseDocument, at: NodeId, css: &str) -> (Key, usize) {
+/// What a `<style>` with `css` holds at `at` (the element, or where it goes), without its text:
+/// its sheet, and in a shadow tree what each use of the shared sheet holds.
+pub(crate) fn sheet_at(doc: &BaseDocument, at: NodeId, css: &str) -> (Key, usize, usize) {
     let mut node = Some(at);
     while let Some(n) = node.and_then(|p| doc.get_node(p)) {
         if n.is_shadow_root() {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             css.hash(&mut h);
+            let b = css.as_bytes();
             return (
                 Key::Shared(h.finish()),
-                cost::shadow_style_cost(css.as_bytes()),
+                cost::shadow_style_cost(b),
+                cost::shadow_style_use_cost(b),
             );
         }
         node = n.parent;
     }
-    (Key::Own, cost::style_sheet_cost(css.as_bytes()))
+    (Key::Own, cost::style_sheet_cost(css.as_bytes()), 0)
 }
 
 /// The parsed document's `<style>`s, as the engine's rules charge them.
@@ -187,6 +199,10 @@ pub(crate) fn seed_styles(st: &mut DomState, doc: &BaseDocument) {
     }
 }
 
+/// A `<style>`'s sheet as `style_room` found room for it: the element, its key, its cost and
+/// a shared sheet's cost per use.
+pub(super) type Planned = (NodeId, Key, usize, usize);
+
 /// A `<style>` whose text becomes `css`, priced where it is or goes (`at`).
 pub(super) struct StyleWrite {
     pub id: NodeId,
@@ -197,17 +213,14 @@ pub(super) struct StyleWrite {
 impl DomFacade<'_> {
     /// Room for the sheets `writes` make: refused past the room. Returns what to record once the
     /// write is done (`style_charged`).
-    pub(super) fn style_room(
-        &mut self,
-        writes: Vec<StyleWrite>,
-    ) -> Result<Vec<(NodeId, Key, usize)>, DomError> {
+    pub(super) fn style_room(&mut self, writes: Vec<StyleWrite>) -> Result<Vec<Planned>, DomError> {
         let mut grow = 0;
         let plan: Vec<_> = writes
             .into_iter()
             .map(|w| {
-                let (key, cost) = sheet_at(self.doc, w.at, &w.css);
-                grow += self.st.styles.growth(w.id, key, cost);
-                (w.id, key, cost)
+                let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
+                grow += self.st.styles.growth(w.id, key, cost, uses);
+                (w.id, key, cost, uses)
             })
             .collect();
         if grow > 0 {
@@ -217,12 +230,12 @@ impl DomFacade<'_> {
     }
 
     /// Record what `style_room` found room for, once the write is done.
-    pub(super) fn style_charged(&mut self, plan: Vec<(NodeId, Key, usize)>) {
+    pub(super) fn style_charged(&mut self, plan: Vec<Planned>) {
         if plan.is_empty() {
             return;
         }
-        for (id, key, cost) in plan {
-            self.st.styles.set(id, key, cost);
+        for (id, key, cost, uses) in plan {
+            self.st.styles.set(id, key, cost, uses);
         }
         self.sync();
     }
@@ -230,8 +243,8 @@ impl DomFacade<'_> {
     /// Re-price `id` where it is, for its current text (it lost text: no room needed).
     pub(super) fn style_repriced(&mut self, id: NodeId) {
         if let Some(css) = style_text(self.doc, id) {
-            let (key, cost) = sheet_at(self.doc, id, &css);
-            self.style_charged(vec![(id, key, cost)]);
+            let (key, cost, uses) = sheet_at(self.doc, id, &css);
+            self.style_charged(vec![(id, key, cost, uses)]);
         }
     }
 
