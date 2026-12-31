@@ -385,6 +385,12 @@ for name, args in ARGS.items():
             "var r=c.attachShadow({mode:'open'});")
     GEN[f"css-made-{name}"] = page("", make)
     GEN[f"css-adopt-{name}"] = page("", make + "r.adoptedStyleSheets=[s];")
+# Sheets that come late: a `<link>` a script adds, and a `<style>` a script fills (charged its
+# text only: a known gap, docs/js/budget-gap.md).
+GEN["css-late-link"] = page("", "setTimeout(function(){var l=document.createElement('link');l.rel='stylesheet';"
+                             "l.href='css-s2-short.css';document.head.appendChild(l)},100)")
+GEN["css-late-style"] = page("", JS_SHEET + "setTimeout(function(){var s=document.createElement('style');"
+                              "s.textContent=sheet(2,0,'cls',1);document.head.appendChild(s)},100)")
 # 200 shadow roots, each its own list of a one-rule sheet, beside a shared sheet of 100 rules.
 GEN["css-lists"] = page("", "var b=new CSSStyleSheet();var t='';for(var i=0;i<100;i++)t+='.b'+i+'{color:red}';"
                         "b.replaceSync(t);window.keep=[b];for(var i=0;i<200;i++){var s=new CSSStyleSheet();"

@@ -33,6 +33,8 @@ css-adopt-s2-attr.html	1.634	ok	ok
 css-adopt-s2-cmp.html	2.036	ok	ok
 css-adopt-s2-short.html	1.418	ok	ok
 css-adopt-s8-d1.html	1.361	ok	ok
+css-late-link.html	1.419	ok	ok
+css-late-style.html	0.016	ok	under
 css-link-s1-d1.html	1.395	ok	ok
 css-link-s1-d12.html	2.492	ok	ok
 css-link-s2-attr.html	1.548	ok	ok
