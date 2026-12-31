@@ -6,7 +6,10 @@
 - tx-*: text shapes for the text terms (long blocks, long lines, glyphs), parsed and written
   by scripts;
 - uw-*: text a script writes after the page is laid out (the write-time bound);
-- fv-*: text fields' values and placeholders; wh-*: the write bound's holes."""
+- fv-*: text fields' values and placeholders; wh-*: the write bound's holes;
+- css-*: style sheets of 1 000 rules (selectors per rule, declarations, selector kinds), inline,
+  linked, constructed and adopted, and cascade lists (docs/js/budget-gap.md, "Style sheets
+  against their bytes")."""
 
 import pathlib
 
@@ -337,8 +340,48 @@ GEN["wh-fragment"] = page("", "c.textContent='start';setTimeout(function(){"
                           "for(var i=0;i<64;i++){f.appendChild(document.createTextNode('z'.repeat(200)))}"
                           "c.appendChild(f)},50)")
 
+# Style sheets (`css-`): 1 000 rules of one shape each, beside 200 paragraphs.
+PROPS = ["color:#{h}", "width:{n}px", "height:{n}px", "min-width:{n}px", "max-width:{n}px",
+         "padding-top:{n}px", "padding-left:{n}px", "margin-top:{n}px", "margin-bottom:{n}px",
+         "opacity:0.{n}", "z-index:{n}", "left:{n}px"]
+SEL = {"cls": ".k{i}_{s}", "attr": "[data-k{i}_{s}]", "cmp": ".k{i}_{s} > span:hover"}
+
+
+def sheet(sels, decls, kind="cls", short=False):
+    def rule(i):
+        sel = ",".join(SEL[kind].format(i=i, s=s) for s in range(sels))
+        if short:
+            body = f"margin:{i % 7}px {i % 5}px;border-left:1px solid #{i * 7 % 4096:03x}"
+        else:
+            body = ";".join(PROPS[j].format(n=(i + j) % 97, h=f"{(i * 7 + j) % 4096:03x}")
+                            for j in range(decls))
+        return sel + "{" + body + "}"
+    return "\n".join(rule(i) for i in range(1000))
+
+
+PARAS = "".join(f"<p>Paragraph {i}</p>" for i in range(200))
+SHEETS = {"s1-d1": sheet(1, 1), "s8-d1": sheet(8, 1), "s1-d12": sheet(1, 12),
+          "s2-attr": sheet(2, 4, "attr"), "s2-cmp": sheet(2, 4, "cmp"), "s2-short": sheet(2, 0, short=True)}
+LINKED = {}
+for name, css in SHEETS.items():
+    GEN[f"css-{name}"] = f"<!doctype html><html><head><title>s</title><style>{css}</style></head><body>{PARAS}</body></html>"
+    LINKED[f"css-{name}"] = css
+    GEN[f"css-link-{name}"] = (f"<!doctype html><html><head><title>s</title><link rel=stylesheet href=css-{name}.css>"
+                               f"</head><body>{PARAS}</body></html>")
+    js = css.replace("\n", " ")
+    make = f"var s=new CSSStyleSheet();s.replaceSync('{js}');window.keep=s;var r=c.attachShadow({{mode:'open'}});"
+    GEN[f"css-made-{name}"] = page("", make)
+    GEN[f"css-adopt-{name}"] = page("", make + "r.adoptedStyleSheets=[s];")
+# 200 shadow roots, each its own list of a one-rule sheet, beside a shared sheet of 100 rules.
+GEN["css-lists"] = page("", "var b=new CSSStyleSheet();var t='';for(var i=0;i<100;i++)t+='.b'+i+'{color:red}';"
+                        "b.replaceSync(t);window.keep=[b];for(var i=0;i<200;i++){var s=new CSSStyleSheet();"
+                        "s.replaceSync('.t'+i+'{color:blue}');keep.push(s);var h=document.createElement('x-h');"
+                        "c.appendChild(h);h.attachShadow({mode:'open'}).adoptedStyleSheets=[b,s]}")
+
 out = pathlib.Path("target/gap")
 out.mkdir(parents=True, exist_ok=True)
+for name, css in LINKED.items():
+    (out / f"{name}.css").write_text(css, newline="")
 for name, js in SHAPES.items():
     (out / f"syn-{name}.html").write_text(
         "<!doctype html><html><head><title>s</title></head><body><div id=c></div><script>"
