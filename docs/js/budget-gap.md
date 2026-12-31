@@ -389,7 +389,8 @@ So main under-charged real page sheets (Wikipedia's inline 0.65 times its bytes,
 
 One count of a sheet's text (`cost::css_counts`: rules, selectors, declarations) prices every kind:
 - **The sheet:** 210 B a rule, 25 a selector, 170 a declaration, 2 a byte (a long value, such as a data URL, keeps its text). Constructed sheets add `SHEET` (320).
-- **Cascade data:** `CASCADE_SELECTOR` 260 B a selector (from 280; the attribute-selector shape sets it), in the document for a page sheet (plus 2 KB a sheet, `PAGE_SHEET`) and per distinct list of a shadow root (plus `CASCADE_LIST`, 2 KB, as isolated above).
+- **Cascade data:** in the document for a page sheet, 185 B a selector without an attribute selector (171 measured at most: a class selector at a hash map's low load; 102 to 149 on real sheets) and 260 with one (255 measured), plus 2 KB a sheet (`PAGE_SHEET`); per distinct list of a shadow root `CASCADE_SELECTOR`, 260 B a selector (from 280; the fork's count does not tell attribute selectors apart), plus `CASCADE_LIST`, 2 KB, as isolated above.
+- **Custom properties:** 24 B more each (Home Assistant's theme styles, 650 of them, held 4 % more than the other weights charged, linked).
 - **Inline `<style>`:** 2 B a byte for its text node.
 - CSSOM-inserted rules: a page sheet's share for the rule's text.
 - While parsing, the parser's counts give a bound (one selector and declaration a rule, `style_rules` and `style_bytes`); once the parse is done the document's `<style>` texts are counted in its place, so the fork needs no change.
@@ -403,6 +404,5 @@ Upper bounds over the synthetic sheets (1 to 8 selectors a rule, 1 to 12 declara
 
 ### Known gaps
 
-- **`<style>` elements in shadow trees** (interned by the fork) and `<style>`s a script inserts into the page are charged their text only, not their sheets: Home Assistant's 8 theme styles hold 0.27 MB this way (0.02 MB charged). Charging them would raise Home Assistant's charge by about as much; an owner decision (ADR 0030, amendment of 2026-12-31).
-- A sheet's custom properties that the root inherits are style data, not sheet bytes: Home Assistant's theme styles as a linked page sheet hold 2 % more than charged for that reason.
+- **Closed: `<style>`s a script fills**, in the page or in a shadow tree, were charged their text only (Home Assistant's 8 theme styles: 0.27 MB held, 0.02 MB charged; on the S3 tier a script that filled a `<style>` with bigpage's 201 KB of CSS peaked at 5.70 MB against 2.5 MB). The facade now charges the sheet when a script sets a `<style>`'s text, gives it a text child or changes that child's data, writes its `innerHTML` or connects one with text, and refuses the write past the room, as `replaceSync` is; new text gives the old charge back, and a `<style>` that leaves the page gives its charge back at the next recount (`dom/charge.rs`, `style_room`). In a shadow tree the sheet and its text are charged, the cascade data being the engine's lists'. A parsed `<style>` a script rewrites keeps its parse charge beside the new one until the page goes (an over-charge).
 - `CSS_RESERVE` rises 1.25 → 2 MB: Wikipedia's sheets are charged about 1.85 MB now, and a linked sheet past the room is refused whole (an unstyled page). Pages with a `<link>` parse 0.75 MB less while it is out; no gate page has one.
