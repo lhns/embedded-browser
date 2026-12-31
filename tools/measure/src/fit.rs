@@ -1,6 +1,7 @@
 //! `parse-stats <page>`: what the ledger counts for a whole page, for fitting its weights
 //! (docs/m1/truncate.md, "Refit"): the fork's `ParseProgress` at the end of the parse, the
-//! rules of the linked stylesheets and the decoded pixels of the images. Pair it with
+//! rules of the linked stylesheets, what the ledger charges all sheets (`sheet_cost`, inline
+//! and linked) and the decoded pixels of the images. Pair it with
 //! `heap-cap-page <page> --page-heap-mb 1000` (no stop) for the measured engine heap.
 
 use std::path::Path;
@@ -19,6 +20,7 @@ pub fn run(args: &[String]) {
     let doc = doc.into_inner();
     let dir = page.parent().unwrap_or(Path::new("."));
     let (mut css_rules, mut img_px, mut img_bytes) = (0, 0u64, 0);
+    let mut sheet_cost = embedded_browser::instrument::inline_sheets_cost(&doc);
     for (_, node) in doc.tree().iter() {
         let Some(el) = node.element_data() else {
             continue;
@@ -33,6 +35,7 @@ pub fn run(args: &[String]) {
             "link" if attr("rel").is_some_and(|r| r.contains("stylesheet")) => {
                 if let Some(css) = attr("href").and_then(|h| std::fs::read(dir.join(h)).ok()) {
                     css_rules += css.iter().filter(|&&b| b == b'{').count();
+                    sheet_cost += embedded_browser::instrument::page_sheet_cost(&css, false);
                 }
             }
             "img" => {
@@ -56,7 +59,7 @@ pub fn run(args: &[String]) {
     let p = last;
     println!(
         "page={} input_bytes={} nodes={} boxes={} text_bytes={} long_text_bytes={} \
-         style_rules={} stylesheet_links={} css_rules={css_rules} img_px={img_px} img_bytes={img_bytes} node_size={}",
+         style_rules={} stylesheet_links={} css_rules={css_rules} sheet_cost={sheet_cost} img_px={img_px} img_bytes={img_bytes} node_size={}",
         crate::page_name(page),
         p.input_bytes,
         p.nodes,

@@ -16,7 +16,7 @@ use super::images::{DECODES, Decode};
 use super::images::{Header, Held, image_type, is_image, placeholder_image, plan};
 use super::{Engine, Pending, QueueNav, QueueNet, lock};
 use crate::LoadStatus;
-use crate::cost::{self, RULE_COST, count_rules};
+use crate::cost;
 use crate::dom;
 use crate::net::{EngineNet, Method, Net, NetError, Request, Response};
 use crate::script::{LogLevel, ScriptHost};
@@ -520,7 +520,7 @@ impl Engine {
             self.images += held;
             self.image_counts.0 += 1;
         } else {
-            let cost = RULE_COST * count_rules(&body);
+            let cost = cost::page_sheet_cost(&body, false);
             if body.len() > limits.subresource_bytes
                 || self.ledger + self.held_waiting + self.js_held() + cost > limits.page_heap
             {
@@ -611,7 +611,7 @@ impl Engine {
             let next = cost::style_cost(p);
             let step = next - cost;
             cost = next;
-            rules = RULE_COST * p.style_rules;
+            rules = cost::parsed_sheets_cost(p);
             reserve = if p.stylesheet_links > 0 {
                 cost::css_reserve(page_heap)
             } else {
@@ -627,8 +627,11 @@ impl Engine {
         // A body cut by the download is a parse stop at its end: the page ends on its last
         // whole block, with the note.
         let parsed = parsed.or(truncated.then_some(html.len()));
-        self.ledger = cost;
-        self.rules = rules;
+        // The inline sheets counted from their texts (selectors, `var()`), in place of the
+        // parse's bound on them.
+        let sheets = cost::inline_sheets_cost(&doc);
+        self.ledger = cost - rules + sheets;
+        self.rules = sheets;
         // The parse's bound is what the page made so far: `made` holds it until the first
         // check charges the layout.
         self.js.dom.laid = cost.saturating_sub(rules);
