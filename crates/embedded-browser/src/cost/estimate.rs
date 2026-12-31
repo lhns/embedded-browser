@@ -9,22 +9,27 @@ use style::values::specified::box_::{DisplayInside, DisplayOutside};
 // amendment 2026-12-28).
 
 // A style sheet (2026-12-31, docs/js/budget-gap.md "Style sheets against their bytes"): its rules
-// (`SHEET_RULE` per `{`, `SHEET_BYTE_X2 / 2` per byte of its text, `SHEET_VAR` per `var(`, whose
-// value keeps its text), the cascade data that indexes each selector (`CASCADE_SELECTOR`, once
-// per sheet list a shadow root builds, once in the document for page sheets), and an inline
-// sheet's text node (`STYLE_TEXT` per byte). Upper bounds on wasm32 over synthetic sheets (rules,
-// selectors per rule, declarations, `var()` values), Wikipedia, Bootstrap and Home Assistant's
-// sheets: real sheets are charged 1.0 to 1.35 times their bytes.
-const SHEET_RULE: usize = 550;
-const SHEET_BYTE_X2: usize = 5;
-const SHEET_VAR: usize = 160;
-/// Cascade data per selector: 110 to 170 B for class selectors (the hash maps' load), 250 for
+// (`SHEET_RULE` per `{`, `SHEET_SELECTOR` per selector, `SHEET_DECL` per declaration, which a
+// shorthand expands into longhands, `SHEET_BYTE` per byte of its text, for values that keep
+// theirs), the cascade data that indexes each selector (`CASCADE_SELECTOR`: once per sheet list
+// a shadow root builds, once in the document for a page sheet, plus `PAGE_SHEET`), and an inline
+// sheet's text node (`STYLE_TEXT` per byte). Upper bounds on wasm32 over synthetic sheets and
+// real ones (Wikipedia, Bootstrap, Servo's, bigpage's, Home Assistant's): real sheets are
+// charged 1.0 to 1.35 times their bytes, short synthetic declarations up to 3.6 times.
+const SHEET_RULE: usize = 210;
+const SHEET_SELECTOR: usize = 25;
+const SHEET_DECL: usize = 170;
+const SHEET_BYTE: usize = 2;
+/// Cascade data per selector: 110 to 170 B for class selectors (the hash maps' load), 255 for
 /// attribute selectors, 104 to 142 on real sheets (`measure page-gap`, wasm32).
-pub(crate) const CASCADE_SELECTOR: usize = 250;
-/// The least a one-selector rule of a page sheet is charged (tests).
+pub(crate) const CASCADE_SELECTOR: usize = 260;
+/// A page sheet's own share of the document's cascade: a one-rule sheet of a 24 KB data URL
+/// held 2 KB more linked than constructed.
+const PAGE_SHEET: usize = 2048;
+/// The least a one-selector, one-declaration rule is charged (tests).
 #[cfg(test)]
-pub(crate) const RULE_COST: usize = SHEET_RULE + CASCADE_SELECTOR;
-/// The hidden text node of an inline `<style>`: 1.3 to 2 B a byte (its buffer's growth).
+pub(crate) const RULE_COST: usize = SHEET_RULE + SHEET_SELECTOR + SHEET_DECL + CASCADE_SELECTOR;
+/// The hidden text node of an inline `<style>`: 1.0 to 1.9 B a byte (its buffer's growth).
 const STYLE_TEXT: usize = 2;
 
 // While parsing: the parsed tree and, once the linked sheets are in, its computed styles, before
@@ -111,9 +116,8 @@ pub(crate) fn note_room(laid_glyphs: bool) -> usize {
     NOTE - if laid_glyphs { RASTER } else { 0 }
 }
 
-/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB, charged 1.8 MB
-/// by the sheet weights since 2026-12-31) and images.
-pub(crate) const CSS_RESERVE: usize = 2 << 20;
+/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and images.
+pub(crate) const CSS_RESERVE: usize = 5 << 18;
 pub(crate) const IMAGE_RESERVE: usize = 1 << 20;
 
 /// The stylesheet reserve for a `page_heap`: the P4's, but at most a quarter of the budget, so
@@ -139,11 +143,11 @@ pub(crate) fn style_cost(p: &blitz_html::ParseProgress) -> usize {
     PARSE_NODE * p.nodes + PARSE_TEXT * p.text_bytes + parsed_sheets_cost(p)
 }
 
-/// The inline sheets parsed so far, from the parser's counts: one selector per rule and no
-/// `var()` (3 B a byte for 2.5), until the parse is done and their texts are counted
-/// (`inline_sheets_cost`).
+/// The inline sheets parsed so far, from the parser's counts: one selector and declaration per
+/// rule, until the parse is done and their texts are counted (`inline_sheets_cost`).
 pub(crate) fn parsed_sheets_cost(p: &blitz_html::ParseProgress) -> usize {
-    (SHEET_RULE + CASCADE_SELECTOR) * p.style_rules + (3 + STYLE_TEXT) * p.style_bytes
+    (SHEET_RULE + SHEET_SELECTOR + SHEET_DECL + CASCADE_SELECTOR) * p.style_rules
+        + (SHEET_BYTE + STYLE_TEXT) * p.style_bytes
 }
 
 /// How far the parse reads ahead of the cut: the parsed tree's layout bound from the parser's
@@ -176,14 +180,17 @@ pub(crate) struct CssCounts {
     pub rules: usize,
     /// As `count_selectors`.
     pub selectors: usize,
-    /// `var(` outside comments and strings.
-    pub vars: usize,
+    /// Declarations: the first `:` of each in a block (a nested rule's prelude with a pseudo
+    /// class counts too).
+    pub decls: usize,
 }
 
-/// Counts a sheet's rules, selectors and `var()`s in one pass.
+/// Counts a sheet's rules, selectors and declarations in one pass.
 pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
-    let (mut n, mut rules, mut vars) = (0, 0, 0);
-    let (mut commas, mut parens, mut i) = (0, 0usize, 0);
+    let (mut n, mut rules, mut decls) = (0, 0, 0);
+    let (mut commas, mut parens, mut depth, mut i) = (0, 0usize, 0usize, 0);
+    // Whether a `:` now starts a declaration (in a block, after `{`, `;` or `}`).
+    let mut open = false;
     while i < css.len() {
         match css[i] {
             b'/' if css.get(i + 1) == Some(&b'*') => {
@@ -198,9 +205,9 @@ pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
                 }
             }
             b'\\' => i += 1,
-            b'(' if css[..i].ends_with(b"var") => {
-                vars += 1;
-                parens += 1;
+            b':' if open && depth > 0 && parens == 0 => {
+                decls += 1;
+                open = false;
             }
             b'(' | b'[' => parens += 1,
             b')' | b']' => parens = parens.saturating_sub(1),
@@ -208,9 +215,19 @@ pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
             b'{' => {
                 n += 1 + commas;
                 rules += 1;
+                depth += 1;
+                open = true;
                 (commas, parens) = (0, 0);
             }
-            b'}' | b';' => (commas, parens) = (0, 0),
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                open = true;
+                (commas, parens) = (0, 0);
+            }
+            b';' => {
+                open = true;
+                (commas, parens) = (0, 0);
+            }
             _ => {}
         }
         i += 1;
@@ -218,21 +235,25 @@ pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
     CssCounts {
         rules,
         selectors: n,
-        vars,
+        decls,
     }
 }
 
 /// A parsed sheet's rules, without cascade data: what a constructed sheet holds besides its
 /// `SHEET` (docs/js/budget-gap.md, "Style sheets against their bytes").
 pub(crate) fn sheet_rules_cost(css: &[u8], c: CssCounts) -> usize {
-    SHEET_RULE * c.rules + SHEET_BYTE_X2 * css.len() / 2 + SHEET_VAR * c.vars
+    SHEET_RULE * c.rules
+        + SHEET_SELECTOR * c.selectors
+        + SHEET_DECL * c.decls
+        + SHEET_BYTE * css.len()
 }
 
-/// A page sheet (`<link>`, `@import`, `<style>`): its rules and the document's cascade data for
+/// A page sheet (`<link>`, `@import`, `<style>`): its rules, the document's cascade data for
 /// its selectors, and an inline sheet's text node.
 pub fn page_sheet_cost(css: &[u8], inline: bool) -> usize {
     let c = css_counts(css);
-    sheet_rules_cost(css, c)
+    PAGE_SHEET
+        + sheet_rules_cost(css, c)
         + CASCADE_SELECTOR * c.selectors
         + if inline { STYLE_TEXT * css.len() } else { 0 }
 }
@@ -262,13 +283,14 @@ pub fn inline_sheets_cost(doc: &BaseDocument) -> usize {
     cost
 }
 
-/// What a rule inserted through the CSSOM is charged: a page sheet of that one rule (at least
-/// one rule and selector). Taken from the rule's serialisation, so a `deleteRule` gives back
+/// What a rule inserted through the CSSOM is charged: its share of a page sheet (at least one
+/// rule, selector and declaration). Taken from the rule's serialisation, so a `deleteRule` gives back
 /// what its `insertRule` took.
 pub(crate) fn cssom_rule_cost(css: &str) -> usize {
     let mut c = css_counts(css.as_bytes());
     c.rules = c.rules.max(1);
     c.selectors = c.selectors.max(1);
+    c.decls = c.decls.max(1);
     sheet_rules_cost(css.as_bytes(), c) + CASCADE_SELECTOR * c.selectors
 }
 

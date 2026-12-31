@@ -1017,12 +1017,15 @@ fn selectors_are_counted_per_comma_separated_selector() {
     let long = format!("{} {{ color: red }}", vec!["p"; 500].join(","));
     assert_eq!(count_selectors(long.as_bytes()), 500);
     assert_eq!(crate::cost::count_rules(long.as_bytes()), 1);
-    let c = crate::cost::css_counts(b"a { b: var(--c, var(--d)) } /* var(x) */ e { f: 'var(' }");
-    assert_eq!((c.rules, c.selectors, c.vars), (2, 2, 2));
+    let c = crate::cost::css_counts(
+        b"a:hover, b { c: url(d:e); f: g } /* h: i */ @media (j: k) { l { m: 'n: o' } }",
+    );
+    assert_eq!((c.rules, c.selectors, c.decls), (3, 4, 3));
 }
 
-/// An inline sheet is charged per selector, `var()` and byte once its text is in, not per `{`:
-/// a rule of 500 selectors costs cascade data for each (main charged it as one rule).
+/// An inline sheet is charged per selector and declaration once its text is in, not per `{`:
+/// a rule of 500 selectors costs cascade data for each, and a rule's declarations each hold
+/// their longhands (main charged either as one rule).
 #[test]
 fn inline_sheets_are_charged_per_selector_and_var() {
     let charge = |css: &str| {
@@ -1040,9 +1043,9 @@ fn inline_sheets_are_charged_per_selector_and_var() {
         "{} {one}",
         charge(&list)
     );
-    let vars = format!("p {{ color: {} }}", vec!["var(--a)"; 100].join(" "));
-    let plain = format!("p {{ color: {} }}", vec!["red-red-"; 100].join(" "));
-    assert!(charge(&vars) >= charge(&plain) + 100 * 150);
+    let decls = format!("p {{ {} }}", vec!["border: 0"; 100].join("; "));
+    let one = format!("p {{ border: {} }}", vec!["0"; 100].join("        "));
+    assert!(charge(&decls) >= charge(&one) + 99 * 150);
 }
 
 /// Shadow state without any root (a custom state from `ElementInternals`) is still charged:
