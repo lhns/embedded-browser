@@ -370,7 +370,8 @@ mod platform {
     embedded_browser::counting_allocator!(
         pub heap_hooks,
         std::alloc::System,
-        sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+        sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize,
+        embedded_browser::alloc::tlsf_overhead
     );
 
     /// Bytes in use over all byte-addressable heaps (the JS suite's system view).

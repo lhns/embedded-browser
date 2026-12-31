@@ -108,25 +108,11 @@ fn strip_flag() -> bool {
     embedded_browser::instrument::STRIP_ALLOC.load(Relaxed)
 }
 
-/// The bytes a block of `size` takes in ESP-IDF 5.5's default heap on a 32-bit target (TLSF,
-/// no poisoning; espressif/tlsf at 2867f68, a PSRAM pool over 256 KB): the request rounded up
-/// to 4 and to TLSF's 12-byte minimum block, plus the 4-byte size field each used block keeps
-/// (`block_header_overhead`). Rust's allocator on `espidf` calls `malloc` for alignments up to
-/// 4: TLSF's `mapping_search` then rounds a request of 128 B or more up to its second-level
-/// class (a 32nd of its power of two) and the block keeps that size. Larger alignments go to
-/// `posix_memalign`, which trims the block back to the request. It searches for a free block of
-/// the request plus the alignment, and the gap it leaves in front (up to the alignment: 16 B for
-/// 8, up to 4 KiB for a 4 KiB page) goes back to the free lists; only smaller blocks can fill
-/// it. That fragmentation is not counted here (docs/js/compact-arenas.md, device replay).
+/// The bytes a block of `size` takes in ESP-IDF 5.5's default heap on a 32-bit target: the
+/// core's TLSF model (`embedded_browser::alloc::tlsf_block_overhead`, without the slack the
+/// boards add), so the `device` figures stay comparable.
 pub fn tlsf_cost(size: usize, align: usize) -> usize {
-    let adjust = size.div_ceil(4).max(3) * 4;
-    let adjust = if align <= 4 && adjust >= 128 {
-        let round = 1usize << (usize::BITS - 1 - adjust.leading_zeros() - 5);
-        adjust.div_ceil(round) * round
-    } else {
-        adjust
-    };
-    adjust + 4
+    size + embedded_browser::alloc::tlsf_block_overhead(size, align)
 }
 
 fn class(size: usize) -> usize {
@@ -328,9 +314,9 @@ pub fn used() -> usize {
     TOTAL.load(Relaxed).max(0) as usize
 }
 
-/// The live blocks now.
-pub fn blocks() -> usize {
-    BLOCKS.load(Relaxed).max(0) as usize
+/// The host's allocator adds nothing to the counted size.
+fn overhead() -> usize {
+    0
 }
 
 /// The host has no internal RAM: nothing counts as such.
@@ -353,7 +339,7 @@ fn tracked_peak() -> usize {
 pub fn hooks() -> embedded_browser::alloc::HeapHooks {
     embedded_browser::alloc::HeapHooks {
         used,
-        blocks,
+        overhead,
         internal,
         track_peak,
         peak: tracked_peak,

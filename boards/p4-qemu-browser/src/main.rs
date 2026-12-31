@@ -21,7 +21,8 @@ mod p4_budget;
 embedded_browser::counting_allocator!(
     heap_hooks,
     std::alloc::System,
-    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize,
+    embedded_browser::alloc::tlsf_overhead
 );
 #[path = "../../shared-qemu/corpus.rs"]
 mod corpus;
@@ -62,7 +63,6 @@ fn run() {
         height: HEIGHT,
         strip_margin: p4_budget::STRIP_MARGIN,
         limits: Limits {
-            block_cost: embedded_browser_esp::BLOCK_COST,
             connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
             ..p4_budget::limits()
         },

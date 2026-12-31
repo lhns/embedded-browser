@@ -91,7 +91,7 @@ fn track_peak(_: bool) {}
 fn hooks() -> embedded_browser::alloc::HeapHooks {
     embedded_browser::alloc::HeapHooks {
         used: heap_used,
-        blocks: no_blocks,
+        overhead: no_blocks,
         internal: no_blocks,
         track_peak,
         peak: no_blocks,

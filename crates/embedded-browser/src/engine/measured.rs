@@ -471,7 +471,8 @@ impl Engine {
     }
 
     /// The reading's own bytes: the count, less what holders report and the bytes outside the
-    /// page, plus the device allocator's cost per block. `None` without a hook.
+    /// page, plus what the device allocator adds to the live blocks
+    /// ([`HeapHooks::overhead`](crate::alloc::HeapHooks::overhead)). `None` without a hook.
     pub(super) fn own_bytes(&self) -> Option<usize> {
         let hooks = self.config.heap?;
         self.refresh_model();
@@ -479,7 +480,7 @@ impl Engine {
         let used = (hooks.used)()
             .saturating_sub(h.held_total())
             .saturating_sub(h.outside());
-        Some(used + (hooks.blocks)() * self.config.limits.block_cost)
+        Some(used + (hooks.overhead)())
     }
 
     /// The reading now (None without a hook or a document started): the page's bytes against

@@ -215,7 +215,8 @@ fn store_secret() -> Option<embedded_browser::StoreSecret> {
 embedded_browser::counting_allocator!(
     heap_hooks,
     std::alloc::System,
-    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize,
+    embedded_browser::alloc::tlsf_overhead
 );
 
 /// The S3 tier (shared-real/s3_budget.rs).
@@ -227,7 +228,6 @@ fn config() -> Config {
         strip_margin: s3_budget::STRIP_MARGIN,
         limits: Limits {
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
-            block_cost: embedded_browser_esp::BLOCK_COST,
             connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
             ..s3_budget::limits()
         },
