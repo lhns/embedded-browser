@@ -160,7 +160,7 @@ pub(crate) fn parse_ahead(p: &blitz_html::ParseProgress) -> usize {
 }
 
 /// CSS rules of a stylesheet, counted as `{`.
-#[cfg(test)]
+#[cfg(all(test, feature = "shadow-dom"))]
 pub(crate) fn count_rules(css: &[u8]) -> usize {
     css.iter().filter(|&&b| b == b'{').count()
 }
@@ -168,7 +168,7 @@ pub(crate) fn count_rules(css: &[u8]) -> usize {
 /// Selectors of a stylesheet: each comma-separated selector of a rule's prelude (outside
 /// parentheses, strings and comments) counts, as each is its own entry in the cascade data;
 /// an at-rule's block counts one. An upper bound: commas in at-rule preludes count too.
-#[cfg(any(test, feature = "shadow-dom"))]
+#[cfg(feature = "shadow-dom")]
 pub(crate) fn count_selectors(css: &[u8]) -> usize {
     css_counts(css).selectors
 }
