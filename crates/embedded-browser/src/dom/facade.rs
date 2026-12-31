@@ -242,6 +242,9 @@ impl DomFacade<'_> {
         }
         let (was, cost, written) = self.measure(id);
         let old_parent = node.parent.filter(|_| !was);
+        // A `<style>` that loses a text child holds a smaller sheet.
+        let style = (node.parent)
+            .filter(|&p| node.text_data().is_some() && style_text(self.doc, p).is_some());
         // Text on both sides becomes adjacent: the next check charges the second.
         let gap = self.gap_unit(id);
         if let Some(p) = node.parent.filter(|_| self.connected(id)) {
@@ -257,6 +260,9 @@ impl DomFacade<'_> {
             self.st.roots.push(id);
         }
         self.moved(id, was, cost, written);
+        if let Some(p) = style {
+            self.style_repriced(p);
+        }
         self.st.touch();
     }
 
@@ -466,22 +472,19 @@ impl DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(self.parse_refused(nodes, depth));
         }
-        // The sheets of `<style>`s it makes, where they go: the element's own text, or those
-        // the markup holds.
+        // The sheets of `<style>`s it makes, connected or not (`styles.rs`): the element's own
+        // text, or those the markup holds; none in a template's content, which is inert.
         let style_plan = match style_text(self.doc, id) {
-            Some(_) => self.style_room(vec![StyleChange {
+            Some(_) => self.style_room(vec![StyleWrite {
                 id,
                 at: id,
                 css: html.to_owned(),
-                joining: false,
             }])?,
             None => Vec::new(),
         };
-        // Detached markup is mostly a template's (Lit keeps its templates): its `<style>`s are
-        // charged when they join the page (`insert_before_in`), not here.
-        let sheets: usize = match style_plan.is_empty() && self.connected(id) {
+        let sheets: usize = match style_plan.is_empty() && !self.in_template(id) {
             true => style_blocks(html)
-                .map(|css| style_cost(self.doc, id, css))
+                .map(|css| sheet_at(self.doc, id, css).1)
                 .sum(),
             false => 0,
         };
@@ -556,7 +559,10 @@ impl DomFacade<'_> {
         self.style_charged(style_plan);
         if sheets > 0 {
             let plan = (self.styles_in(&new, id).into_iter())
-                .map(|c| (c.id, 0, style_cost(self.doc, c.id, &c.css)))
+                .map(|w| {
+                    let (key, cost) = sheet_at(self.doc, w.at, &w.css);
+                    (w.id, key, cost)
+                })
                 .collect();
             self.style_charged(plan);
         }
@@ -673,12 +679,7 @@ impl DomFacade<'_> {
         let plan = self.style_room(
             style
                 .into_iter()
-                .map(|(id, css)| StyleChange {
-                    id,
-                    at: id,
-                    css,
-                    joining: false,
-                })
+                .map(|(id, css)| StyleWrite { id, at: id, css })
                 .collect(),
         )?;
         let Some(n) = self.node(node) else {
@@ -872,21 +873,22 @@ impl DomFacade<'_> {
         } else {
             0
         };
-        // Sheets: text that goes into a `<style>`, and the `<style>`s that join the page.
+        // Sheets: text that goes into a `<style>` (a text node, or a fragment's), and the
+        // `<style>`s that move, priced where they go (a page's or a shadow tree's sheet).
         let mut styles = Vec::new();
-        if nk == Some(NodeKind::Text)
-            && let Some(t) = self.node(node).and_then(Node::text_data)
-            && let Some(css) = self.style_text_with(pid, None, &t.content.to_string())
+        let added: String = (moving.iter())
+            .filter_map(|&c| self.doc.get_node(c).and_then(Node::text_data))
+            .map(|t| t.content.to_string())
+            .collect();
+        if !added.is_empty()
+            && let Some(css) = self.style_text_with(pid, None, &added)
         {
-            styles.push(StyleChange {
+            styles.push(StyleWrite {
                 id: pid,
                 at: pid,
                 css,
-                joining: false,
             });
         }
-        // Priced where they go (a page's or a shadow tree's sheet), charged once: a `<style>`
-        // filled while detached is charged again only by what it grows.
         styles.extend(self.styles_in(&moving, pid));
         let plan = self.style_room(styles)?;
         // Joining the document charges what a node's written bytes add to its detached charge.
@@ -1253,7 +1255,17 @@ impl Dom for DomFacade<'_> {
         } else {
             (cost::detached_cost(n), 1)
         };
-        self.room_for_nodes(nodes, cost)?;
+        // Blitz builds a cloned `<style>`'s sheet (and turns it off): a sheet of its own each.
+        let sheets: Vec<String> = match deep {
+            true => (self.styles_in(&[id], id).into_iter())
+                .map(|w| w.css)
+                .collect(),
+            false => Vec::new(),
+        };
+        let sheet_bytes: usize = (sheets.iter())
+            .map(|css| cost::style_sheet_cost(css.as_bytes()))
+            .sum();
+        self.room_for_nodes(nodes, cost + sheet_bytes)?;
         // Blitz registers a cloned `<style>` as it builds it.
         let new = self.quietly(|s| {
             let n = s.doc.get_node(id).expect("checked above");
@@ -1290,6 +1302,15 @@ impl Dom for DomFacade<'_> {
         self.created(new);
         if deep {
             self.own_contents(new);
+        }
+        if sheet_bytes > 0 {
+            let plan = (self.styles_in(&[new], new).into_iter())
+                .map(|w| {
+                    let (key, cost) = sheet_at(self.doc, w.at, &w.css);
+                    (w.id, key, cost)
+                })
+                .collect();
+            self.style_charged(plan);
         }
         Ok(handle(new))
     }

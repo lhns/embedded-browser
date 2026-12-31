@@ -632,6 +632,9 @@ impl Engine {
         let sheets = cost::inline_sheets_cost(&doc);
         self.ledger = cost - rules + sheets;
         self.rules = sheets;
+        // A script that rewrites or moves a parsed `<style>` is charged beyond what this holds.
+        self.js.dom.styles = Default::default();
+        dom::seed_styles(&mut self.js.dom, &doc);
         // The parse's bound is what the page made so far: `made` holds it until the first
         // check charges the layout.
         self.js.dom.laid = cost.saturating_sub(rules);

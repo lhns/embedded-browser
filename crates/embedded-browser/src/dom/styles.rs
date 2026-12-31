@@ -1,0 +1,296 @@
+//! The sheets of the `<style>` elements scripts write (docs/js/budget-gap.md, "Style sheets
+//! against their bytes"): Blitz parses a `<style>`'s sheet when its text changes or it is built
+//! (a clone, a parse), connected or not, and keeps it while the element lives (a detached one's
+//! is turned off, not dropped). So a write that changes one is charged its sheet then, and
+//! refused past the room, as a constructed sheet's `replaceSync` is.
+//!
+//! In the document each `<style>` has a sheet of its own; in a shadow tree the engine shares one
+//! sheet among the `<style>`s of the same text (shadow-dom.md), so those are counted once per
+//! distinct text. The text itself is charged where every text node is (written or detached
+//! bytes), so it is not counted here. A `<style>` the parse made is in the engine's rules: it
+//! is seeded with that charge as its base, so only what a script adds beyond it counts.
+//!
+//! The charge (`StyleSheets::bytes`) is part of the scripts' charge (`DomState::charge`). It
+//! follows the element, not where it is: a removed or detached `<style>` keeps its sheet's
+//! charge while the element lives (JS holds it), and gives it back at the recount after the
+//! element is freed.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+use super::*;
+
+/// What a `<style>`'s sheet is keyed by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Key {
+    /// A sheet of its own (in the document, or detached).
+    Own,
+    /// The shared sheet of a shadow tree's `<style>`s of this text (its hash).
+    Shared(u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Elem {
+    key: Key,
+    cost: usize,
+    /// What the parse charged for it (in the engine's rules): what it holds beyond that counts.
+    base: usize,
+}
+
+/// The `<style>`s scripts wrote, and their sheets' charge.
+#[derive(Default)]
+pub(crate) struct StyleSheets {
+    elems: HashMap<NodeId, Elem>,
+    /// Shared sheets: the `<style>`s of each and its cost.
+    shared: HashMap<u64, (usize, usize)>,
+    /// The charge: each own sheet beyond its base, each shared sheet once.
+    pub bytes: usize,
+}
+
+impl StyleSheets {
+    fn held(&self, e: &Elem) -> usize {
+        match e.key {
+            Key::Own => e.cost.saturating_sub(e.base),
+            Key::Shared(h) => self.shared.get(&h).map_or(0, |&(_, c)| c),
+        }
+    }
+
+    /// What the charge grows by if `id`'s sheet becomes `key`, `cost`.
+    pub fn growth(&self, id: NodeId, key: Key, cost: usize) -> usize {
+        let old = self.elems.get(&id).copied();
+        let freed = match old {
+            Some(e @ Elem { key: Key::Own, .. }) => self.held(&e),
+            Some(
+                e @ Elem {
+                    key: Key::Shared(h),
+                    ..
+                },
+            ) if self.refs(h) == 1 && key != e.key => self.held(&e),
+            _ => 0,
+        };
+        let added = match key {
+            Key::Own => cost.saturating_sub(old.map_or(0, |e| e.base)),
+            Key::Shared(h) if self.refs(h) > 0 => 0,
+            Key::Shared(_) => cost,
+        };
+        added.saturating_sub(freed)
+    }
+
+    fn refs(&self, h: u64) -> usize {
+        self.shared.get(&h).map_or(0, |&(n, _)| n)
+    }
+
+    /// `id`'s sheet is now `key`, `cost`.
+    pub fn set(&mut self, id: NodeId, key: Key, cost: usize) {
+        let base = self.remove(id).map_or(0, |e| e.base);
+        self.insert(id, Elem { key, cost, base });
+    }
+
+    /// A `<style>` the parse made and charged (in the engine's rules).
+    pub fn seed(&mut self, id: NodeId, cost: usize) {
+        self.insert(
+            id,
+            Elem {
+                key: Key::Own,
+                cost,
+                base: cost,
+            },
+        );
+    }
+
+    fn insert(&mut self, id: NodeId, e: Elem) {
+        match e.key {
+            Key::Own => self.bytes += e.cost.saturating_sub(e.base),
+            Key::Shared(h) => {
+                let s = self.shared.entry(h).or_insert((0, e.cost));
+                if s.0 == 0 {
+                    self.bytes += s.1;
+                }
+                s.0 += 1;
+            }
+        }
+        self.elems.insert(id, e);
+    }
+
+    fn remove(&mut self, id: NodeId) -> Option<Elem> {
+        let e = self.elems.remove(&id)?;
+        match e.key {
+            Key::Own => self.bytes -= e.cost.saturating_sub(e.base),
+            Key::Shared(h) => {
+                if let Some(s) = self.shared.get_mut(&h) {
+                    s.0 -= 1;
+                    if s.0 == 0 {
+                        self.bytes -= s.1;
+                        self.shared.remove(&h);
+                    }
+                }
+            }
+        }
+        Some(e)
+    }
+
+    /// Forget the `<style>`s that are gone.
+    pub fn retain(&mut self, doc: &BaseDocument) {
+        let gone: Vec<NodeId> = (self.elems.keys())
+            .filter(|&&id| style_text(doc, id).is_none())
+            .copied()
+            .collect();
+        for id in gone {
+            self.remove(id);
+        }
+    }
+}
+
+/// The text of a `<style>` element (its text children), or `None` for any other node.
+pub(crate) fn style_text(doc: &BaseDocument, id: NodeId) -> Option<String> {
+    let node = doc.get_node(id)?;
+    if node.element_data()?.name.local != local_name!("style") {
+        return None;
+    }
+    let mut css = String::new();
+    for &k in &node.children {
+        if let Some(t) = doc.get_node(k).and_then(Node::text_data) {
+            css.push_str(&t.content);
+        }
+    }
+    Some(css)
+}
+
+/// What a `<style>` with `css` holds at `at` (the element, or where it goes), without its text.
+pub(crate) fn sheet_at(doc: &BaseDocument, at: NodeId, css: &str) -> (Key, usize) {
+    let mut node = Some(at);
+    while let Some(n) = node.and_then(|p| doc.get_node(p)) {
+        if n.is_shadow_root() {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            css.hash(&mut h);
+            return (
+                Key::Shared(h.finish()),
+                cost::shadow_style_cost(css.as_bytes()),
+            );
+        }
+        node = n.parent;
+    }
+    (Key::Own, cost::style_sheet_cost(css.as_bytes()))
+}
+
+/// The parsed document's `<style>`s, as the engine's rules charge them.
+pub(crate) fn seed_styles(st: &mut DomState, doc: &BaseDocument) {
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        match style_text(doc, id) {
+            Some(css) => st.styles.seed(id, sheet_at(doc, id, &css).1),
+            None => stack.extend(node.children.iter().copied()),
+        }
+    }
+}
+
+/// A `<style>` whose text becomes `css`, priced where it is or goes (`at`).
+pub(super) struct StyleWrite {
+    pub id: NodeId,
+    pub at: NodeId,
+    pub css: String,
+}
+
+impl DomFacade<'_> {
+    /// Room for the sheets `writes` make: refused past the room. Returns what to record once the
+    /// write is done (`style_charged`).
+    pub(super) fn style_room(
+        &mut self,
+        writes: Vec<StyleWrite>,
+    ) -> Result<Vec<(NodeId, Key, usize)>, DomError> {
+        let mut grow = 0;
+        let plan: Vec<_> = writes
+            .into_iter()
+            .map(|w| {
+                let (key, cost) = sheet_at(self.doc, w.at, &w.css);
+                grow += self.st.styles.growth(w.id, key, cost);
+                (w.id, key, cost)
+            })
+            .collect();
+        if grow > 0 {
+            self.room_for(grow)?;
+        }
+        Ok(plan)
+    }
+
+    /// Record what `style_room` found room for, once the write is done.
+    pub(super) fn style_charged(&mut self, plan: Vec<(NodeId, Key, usize)>) {
+        if plan.is_empty() {
+            return;
+        }
+        for (id, key, cost) in plan {
+            self.st.styles.set(id, key, cost);
+        }
+        self.sync();
+    }
+
+    /// Re-price `id` where it is, for its current text (it lost text: no room needed).
+    pub(super) fn style_repriced(&mut self, id: NodeId) {
+        if let Some(css) = style_text(self.doc, id) {
+            let (key, cost) = sheet_at(self.doc, id, &css);
+            self.style_charged(vec![(id, key, cost)]);
+        }
+    }
+
+    /// The `<style>`s of the subtrees at `roots`, with their texts, as going to `at`.
+    pub(super) fn styles_in(&self, roots: &[NodeId], at: NodeId) -> Vec<StyleWrite> {
+        let mut ids = Vec::new();
+        for &r in roots {
+            subtree_ids(self.doc, r, &mut ids);
+        }
+        (ids.into_iter())
+            .filter_map(|id| {
+                Some(StyleWrite {
+                    id,
+                    at,
+                    css: style_text(self.doc, id)?,
+                })
+            })
+            .collect()
+    }
+
+    /// A `<style>` parent's text with `text` in place of the child `child` (or added at the end,
+    /// if `child` is not one of its children).
+    pub(super) fn style_text_with(
+        &self,
+        parent: NodeId,
+        child: Option<NodeId>,
+        text: &str,
+    ) -> Option<String> {
+        let node = self.doc.get_node(parent)?;
+        style_text(self.doc, parent)?;
+        let mut css = String::new();
+        let mut placed = false;
+        for &k in &node.children {
+            if Some(k) == child {
+                css.push_str(text);
+                placed = true;
+            } else if let Some(t) = self.doc.get_node(k).and_then(Node::text_data) {
+                css.push_str(&t.content);
+            }
+        }
+        if !placed {
+            css.push_str(text);
+        }
+        Some(css)
+    }
+
+    /// Whether markup parsed into `id` goes into a template's content (inert: no sheets).
+    pub(super) fn in_template(&self, id: NodeId) -> bool {
+        let mut at = Some(id);
+        while let Some(n) = at.and_then(|p| self.doc.get_node(p)) {
+            let p = at.expect("checked");
+            if self.st.contents.contains_key(&p)
+                || n.element_data()
+                    .is_some_and(|e| e.name.local == local_name!("template"))
+            {
+                return true;
+            }
+            at = n.parent;
+        }
+        false
+    }
+}
