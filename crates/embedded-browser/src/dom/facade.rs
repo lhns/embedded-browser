@@ -467,7 +467,7 @@ impl DomFacade<'_> {
             return Err(self.parse_refused(nodes, depth));
         }
         // The sheets of `<style>`s it makes, where they go: the element's own text, or those
-        // the markup holds (Blitz parses a detached `<style>`'s sheet too).
+        // the markup holds.
         let style_plan = match style_text(self.doc, id) {
             Some(_) => self.style_room(vec![StyleChange {
                 id,
@@ -477,7 +477,9 @@ impl DomFacade<'_> {
             }])?,
             None => Vec::new(),
         };
-        let sheets: usize = match style_plan.is_empty() {
+        // Detached markup is mostly a template's (Lit keeps its templates): its `<style>`s are
+        // charged when they join the page (`insert_before_in`), not here.
+        let sheets: usize = match style_plan.is_empty() && self.connected(id) {
             true => style_blocks(html)
                 .map(|css| style_cost(self.doc, id, css))
                 .sum(),
