@@ -1020,7 +1020,13 @@ fn selectors_are_counted_per_comma_separated_selector() {
     let c = crate::cost::css_counts(
         b"a:hover, b { c: url(d:e); f: g } /* h: i */ @media (j: k) { l { m: 'n: o' } }",
     );
-    assert_eq!((c.rules, c.selectors, c.decls), (3, 4, 3));
+    assert_eq!((c.rules, c.selectors, c.decls, c.attrs), (3, 4, 3, 0));
+    let c = crate::cost::css_counts(
+        b"a[x], b, c:is([y]) { d: e } f { grid-template-columns: [g] 1fr }",
+    );
+    assert_eq!((c.selectors, c.attrs), (4, 2));
+    let c = crate::cost::css_counts(b":root { --a: 1px; color: var(--a); --b-c:x } p { --d: e }");
+    assert_eq!((c.decls, c.customs), (4, 3));
 }
 
 /// An inline sheet is charged per selector and declaration once its text is in, not per `{`:
@@ -1038,11 +1044,7 @@ fn inline_sheets_are_charged_per_selector_and_var() {
     };
     let one = charge("p { color: red }");
     let list = format!("{} {{ color: red }}", vec!["p.a"; 500].join(","));
-    assert!(
-        charge(&list) >= one + 499 * crate::cost::CASCADE_SELECTOR,
-        "{} {one}",
-        charge(&list)
-    );
+    assert!(charge(&list) >= one + 499 * 180, "{} {one}", charge(&list));
     let decls = format!("p {{ {} }}", vec!["border: 0"; 100].join("; "));
     let one = format!("p {{ border: {} }}", vec!["0"; 100].join("        "));
     assert!(charge(&decls) >= charge(&one) + 99 * 150);

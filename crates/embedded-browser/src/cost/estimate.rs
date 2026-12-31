@@ -20,15 +20,22 @@ const SHEET_RULE: usize = 210;
 const SHEET_SELECTOR: usize = 25;
 const SHEET_DECL: usize = 170;
 const SHEET_BYTE: usize = 2;
+/// A custom property beside its declaration: Home Assistant's theme styles (650 of them in 37
+/// KB) held 4 % more than the other weights charged, linked.
+const SHEET_CUSTOM: usize = 24;
 /// Cascade data per selector: 110 to 170 B for class selectors (the hash maps' load), 255 for
 /// attribute selectors, 104 to 142 on real sheets (`measure page-gap`, wasm32).
 pub(crate) const CASCADE_SELECTOR: usize = 260;
+/// A page sheet's selectors without an attribute selector, which its count tells apart (the
+/// fork's count of a shadow list does not): 171 B at most measured (a class selector at a
+/// hash map's low load), 102 to 149 on real sheets.
+const CASCADE_PLAIN: usize = 185;
 /// A page sheet's own share of the document's cascade: a one-rule sheet of a 24 KB data URL
 /// held 2 KB more linked than constructed.
 const PAGE_SHEET: usize = 2048;
 /// The least a one-selector, one-declaration rule is charged (tests).
 #[cfg(test)]
-pub(crate) const RULE_COST: usize = SHEET_RULE + SHEET_SELECTOR + SHEET_DECL + CASCADE_SELECTOR;
+pub(crate) const RULE_COST: usize = SHEET_RULE + SHEET_SELECTOR + SHEET_DECL + CASCADE_PLAIN;
 /// The hidden text node of an inline `<style>`: 1.0 to 1.9 B a byte (its buffer's growth).
 const STYLE_TEXT: usize = 2;
 
@@ -185,14 +192,24 @@ pub(crate) struct CssCounts {
     /// Declarations: the first `:` of each in a block (a nested rule's prelude with a pseudo
     /// class counts too).
     pub decls: usize,
+    /// Of the selectors, those with an attribute selector (`[`).
+    pub attrs: usize,
+    /// Of the declarations, custom properties (`--name: ...`).
+    pub customs: usize,
 }
 
 /// Counts a sheet's rules, selectors and declarations in one pass.
 pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
-    let (mut n, mut rules, mut decls) = (0, 0, 0);
+    let (mut n, mut rules, mut decls, mut attrs) = (0, 0, 0, 0);
     let (mut commas, mut parens, mut depth, mut i) = (0, 0usize, 0usize, 0);
     // Whether a `:` now starts a declaration (in a block, after `{`, `;` or `}`).
     let mut open = false;
+    // Whether the text since the last `,`, `{`, `}` or `;` has a `[`: a
+    // selector that ends at `,` or `{` with one is an attribute selector (a value's `[` before
+    // a comma counts too: an upper bound).
+    let mut bracket = false;
+    // Where the current declaration (or prelude) starts, and custom properties (`--name:`).
+    let (mut start, mut customs) = (0, 0);
     while i < css.len() {
         match css[i] {
             b'/' if css.get(i + 1) == Some(&b'*') => {
@@ -209,25 +226,39 @@ pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
             b'\\' => i += 1,
             b':' if open && depth > 0 && parens == 0 => {
                 decls += 1;
+                customs += usize::from(css[start..i].trim_ascii_start().starts_with(b"--"));
                 open = false;
             }
-            b'(' | b'[' => parens += 1,
+            b'[' => {
+                bracket = true;
+                parens += 1;
+            }
+            b'(' => parens += 1,
             b')' | b']' => parens = parens.saturating_sub(1),
-            b',' if parens == 0 => commas += 1,
+            b',' if parens == 0 => {
+                commas += 1;
+                attrs += usize::from(std::mem::take(&mut bracket));
+            }
             b'{' => {
+                start = i + 1;
                 n += 1 + commas;
                 rules += 1;
                 depth += 1;
                 open = true;
+                attrs += usize::from(std::mem::take(&mut bracket));
                 (commas, parens) = (0, 0);
             }
             b'}' => {
+                start = i + 1;
                 depth = depth.saturating_sub(1);
                 open = true;
+                bracket = false;
                 (commas, parens) = (0, 0);
             }
             b';' => {
+                start = i + 1;
                 open = true;
+                bracket = false;
                 (commas, parens) = (0, 0);
             }
             _ => {}
@@ -238,6 +269,8 @@ pub(crate) fn css_counts(css: &[u8]) -> CssCounts {
         rules,
         selectors: n,
         decls,
+        attrs: attrs.min(n),
+        customs,
     }
 }
 
@@ -247,7 +280,13 @@ pub(crate) fn sheet_rules_cost(css: &[u8], c: CssCounts) -> usize {
     SHEET_RULE * c.rules
         + SHEET_SELECTOR * c.selectors
         + SHEET_DECL * c.decls
+        + SHEET_CUSTOM * c.customs
         + SHEET_BYTE * css.len()
+}
+
+/// The document's cascade data for a page sheet's selectors.
+fn page_cascade(c: CssCounts) -> usize {
+    CASCADE_PLAIN * (c.selectors - c.attrs) + CASCADE_SELECTOR * c.attrs
 }
 
 /// A page sheet (`<link>`, `@import`, `<style>`): its rules, the document's cascade data for
@@ -256,7 +295,7 @@ pub fn page_sheet_cost(css: &[u8], inline: bool) -> usize {
     let c = css_counts(css);
     PAGE_SHEET
         + sheet_rules_cost(css, c)
-        + CASCADE_SELECTOR * c.selectors
+        + page_cascade(c)
         + if inline { STYLE_TEXT * css.len() } else { 0 }
 }
 
@@ -293,7 +332,7 @@ pub(crate) fn cssom_rule_cost(css: &str) -> usize {
     c.rules = c.rules.max(1);
     c.selectors = c.selectors.max(1);
     c.decls = c.decls.max(1);
-    sheet_rules_cost(css.as_bytes(), c) + CASCADE_SELECTOR * c.selectors
+    sheet_rules_cost(css.as_bytes(), c) + page_cascade(c)
 }
 
 /// What a styled page shows, counted from the tree and the computed styles (and, once laid
