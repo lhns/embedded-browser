@@ -116,8 +116,10 @@ pub(crate) fn note_room(laid_glyphs: bool) -> usize {
     NOTE - if laid_glyphs { RASTER } else { 0 }
 }
 
-/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and images.
-pub(crate) const CSS_RESERVE: usize = 5 << 18;
+/// Held back while parsing, for linked stylesheets and images: Wikipedia's sheets hold about
+/// 1.2 MB and are charged 1.85 MB by the sheet weights (2026-12-31; 1.25 MB before), and a sheet
+/// past the room is refused whole.
+pub(crate) const CSS_RESERVE: usize = 2 << 20;
 pub(crate) const IMAGE_RESERVE: usize = 1 << 20;
 
 /// The stylesheet reserve for a `page_heap`: the P4's, but at most a quarter of the budget, so
