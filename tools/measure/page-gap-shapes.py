@@ -423,6 +423,20 @@ GEN["syn-tplcache"] = page("", "window.keep=[];(function(){for(var i=0;i<1000;i+
                            "'template');t.innerHTML='<div class=card>\\n  <!--?lit$1$-->\\n  <span class=name>"
                            "<!--?lit$2$--></span>\\n  <!---->\\n</div>\\n';keep.push(t)}})()")
 
+# Thin-margin shapes of the same refit: 300 roots each adopting the same 30 shared sheets; 300 roots
+# with one `<style>` each and no adoption; detached comments of 9 to 16 B with a few multi-KB texts.
+GEN["sh-manyadopt"] = page("", "var ss=[];for(var j=0;j<30;j++){var q=new CSSStyleSheet();"
+                           "q.replaceSync('.c'+j+'{display:flex;padding:'+j+'px}.n'+j+'{color:#'+(100+j)+'}');ss.push(q)}"
+                           "for(var i=0;i<300;i++){var h=document.createElement('x-h');c.appendChild(h);"
+                           "var r=h.attachShadow({mode:'open'});r.adoptedStyleSheets=ss;"
+                           "r.appendChild(document.createElement('span'))}")
+GEN["sh-onestyle"] = page("", "for(var i=0;i<300;i++){var h=document.createElement('x-h');c.appendChild(h);"
+                          "var r=h.attachShadow({mode:'open'});r.innerHTML='<style>.card{display:flex}</style>"
+                          "<span></span>'}")
+GEN["syn-dcmt-mix"] = page("", "window.k=document.createElement('div');(function(){for(var i=0;i<4200;i++)"
+                           "k.appendChild(document.createComment('?lit$'.padEnd(9+i%8,String(i))));"
+                           "for(var j=0;j<50;j++)k.appendChild(document.createTextNode('t'.repeat(2048+64*j)))})()")
+
 out = pathlib.Path("target/gap")
 out.mkdir(parents=True, exist_ok=True)
 for name, css in LINKED.items():

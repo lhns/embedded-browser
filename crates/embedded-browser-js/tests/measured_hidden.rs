@@ -165,11 +165,13 @@ fn content_shown_then_hidden_stays_within_a_hard_cap() {
     CAP.with(|c| c.set(cap));
     PEAK.with(|p| p.set(0));
     let mut clock = 0.0;
+    let mut held = 0;
     b.set_clock(clock);
     b.load(URL);
     for _ in 0..800 {
         b.tick();
         b.render_raw(&mut fb, w);
+        held = held.max(b.strip_cache_bytes());
         clock += 10.0;
         b.set_clock(clock);
     }
@@ -181,13 +183,22 @@ fn content_shown_then_hidden_stays_within_a_hard_cap() {
             .and_then(|n| n.parse::<usize>().ok())
     });
     eprintln!(
-        "peak {} KB over the base, cap {} KB (strips {} KB); rows added before a refusal: {added:?}",
+        "peak {} KB over the base, cap {} KB (strips held {} KB of {} KB); rows added before a refusal: {added:?}",
         (peak - base) / KB,
         (cap - base) / KB,
+        held / KB,
         strips / KB
     );
-    // An allocation past the cap fails and aborts the test; the peak says by how much it held.
-    assert!(peak <= cap, "peak past the cap");
+    // An allocation past the cap fails and aborts the test. The cap above allows the strip
+    // cache's full size; the page itself has to fit `page_heap` and the fixed part beside the
+    // strip bytes the engine actually held.
+    let bound = base + held + page_heap + DOC_FIXED;
+    assert!(
+        peak <= bound,
+        "peak {} KB past base + strips held + page_heap + DOC_FIXED ({} KB)",
+        (peak - base) / KB,
+        (bound - base) / KB
+    );
     // The script ran to a refusal or a cut: the test reached the budget, not its row limit.
     let cuts = log.iter().filter(|l| l.contains("by measurement")).count();
     assert!(
