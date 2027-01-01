@@ -770,3 +770,328 @@ fn cssom_refused_inserts_do_not_recount_per_call() {
     d.st.room = usize::MAX / 2;
     assert!(d.cssom_insert_rule(s, &[], "a { color: red }", 0).is_ok());
 }
+
+/// A `<style>` a script fills is charged its sheet (`charge.rs`, `style_room`): by its text,
+/// by a text child it gains or whose data changes, by `innerHTML`, and when a `<style>` with
+/// text joins the page; past the room the write is refused, and new text gives the old back.
+#[test]
+fn a_style_a_script_fills_is_charged_its_sheet() {
+    let (mut doc, mut st, queue) = sheet_page("<style id=s></style><p id=p>x</p>");
+    seed_styles(&mut st, &doc);
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    let rules = |n: usize| {
+        (0..n)
+            .map(|i| format!(".c{i} {{ border: 0 }}"))
+            .collect::<String>()
+    };
+    let base = d.st.charge();
+    d.set_text(s, &rules(100)).unwrap();
+    let hundred = d.st.charge() - base;
+    assert!(hundred >= 100 * cost::RULE_COST, "{hundred}");
+    // New text gives the old back.
+    d.set_text(s, &rules(10)).unwrap();
+    assert!(
+        d.st.charge() - base < hundred / 3,
+        "{}",
+        d.st.charge() - base
+    );
+    // A text child it gains, and a change of that child's data.
+    let t = d.create_text(&rules(50)).unwrap();
+    d.insert_before(s, t, None).unwrap();
+    let sixty = d.st.charge() - base;
+    assert!(sixty >= 60 * cost::RULE_COST, "{sixty}");
+    d.set_text(t, "").unwrap();
+    assert!(d.st.charge() - base < hundred / 3);
+    // A detached `<style>` (Blitz parses its sheet all the same) that joins the page, and one
+    // `innerHTML` makes.
+    let made = d.create_element("style").unwrap();
+    let text = d.create_text(&rules(40)).unwrap();
+    let before = d.st.charge();
+    d.insert_before(made, text, None).unwrap();
+    assert!(d.st.charge() >= before + 40 * cost::RULE_COST);
+    let body = d.body().unwrap();
+    let before = d.st.charge();
+    d.insert_before(body, made, None).unwrap();
+    assert!(d.st.charge() <= before + cost::RULE_COST, "charged once");
+    let p = d.element_by_id("p").unwrap();
+    let before = d.st.charge();
+    d.set_inner_html(p, &format!("<style>{}</style>", rules(30)))
+        .unwrap();
+    assert!(d.st.charge() >= before + 30 * cost::RULE_COST);
+    // Past the room: refused, the text as it was.
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + 10 * cost::RULE_COST;
+    assert_eq!(d.set_text(s, &rules(200)), Err(DomError::HeapExhausted));
+    assert_eq!(d.text(s), rules(10));
+}
+
+/// A `<style>` filled while detached and then put into a shadow root (what Lit does) is
+/// charged once, as a shadow tree's sheet: its fill as a page sheet, then the lower charge.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_style_filled_then_put_in_a_shadow_root_is_charged_once() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let rules: String = (0..100).map(|i| format!(".c{i} {{ border: 0 }}")).collect();
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let base = d.st.styles.bytes;
+    let s = d.create_element("style").unwrap();
+    d.set_text(s, &rules).unwrap();
+    let filled = d.st.styles.bytes - base;
+    d.insert_before(root, s, None).unwrap();
+    let put = d.st.styles.bytes - base;
+    assert!(put < filled, "{put} {filled}");
+    let b = rules.as_bytes();
+    assert_eq!(
+        put,
+        cost::shadow_style_cost(b) + cost::shadow_style_use_cost(b)
+    );
+}
+
+/// Style text a script writes is charged as text where all text is; the sheet's charge holds no
+/// text of its own.
+#[test]
+fn a_written_styles_text_is_not_charged_twice() {
+    let (mut doc, mut st, queue) = sheet_page("<p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..50).map(|i| format!(".c{i} {{ color: red }}")).collect();
+    let s = d.create_element("style").unwrap();
+    d.set_text(s, &css).unwrap();
+    assert_eq!(d.st.styles.bytes, cost::style_sheet_cost(css.as_bytes()));
+}
+
+/// The engine shares one sheet among a shadow tree's `<style>`s of one text: 300 roots with the
+/// same 5 KB `<style>` are charged one sheet, and each root what it holds beside it.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn identical_shadow_styles_are_charged_one_sheet() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=c></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..200).map(|i| format!(".k{i}{{color:red}}")).collect();
+    let c = d.element_by_id("c").unwrap();
+    for _ in 0..300 {
+        let h = d.create_element("div").unwrap();
+        d.insert_before(c, h, None).unwrap();
+        let root = d.attach_shadow(h, true).unwrap();
+        let s = d.create_element("style").unwrap();
+        d.set_text(s, &css).unwrap();
+        d.insert_before(root, s, None).unwrap();
+    }
+    let b = css.as_bytes();
+    let (one, uses) = (cost::shadow_style_cost(b), cost::shadow_style_use_cost(b));
+    assert_eq!(d.st.styles.bytes, one + 300 * uses);
+}
+
+/// A parsed `<style>` is in the engine's rules: moving it (or what holds it) charges nothing
+/// again, and needs no room.
+#[test]
+fn moving_a_parsed_style_charges_nothing_again() {
+    let css: String = (0..2000)
+        .map(|i| format!(".c{i} {{ border: 0 }}"))
+        .collect();
+    let html =
+        format!("<div id=a><style>{css}</style><style>{css} p {{}}</style></div><p id=p>x</p>");
+    let (mut doc, mut st, queue) = sheet_page(&html);
+    seed_styles(&mut st, &doc);
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    assert_eq!(d.st.styles.bytes, 0);
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + (64 << 10);
+    let (a, body) = (d.element_by_id("a").unwrap(), d.body().unwrap());
+    d.insert_before(body, a, None).unwrap();
+    assert_eq!(d.st.styles.bytes, 0);
+}
+
+/// Every way a script changes a `<style>`'s text is charged: a fragment of text nodes, a text
+/// child removed (given back at once), markup parsed into a detached element, and a clone.
+#[test]
+fn every_way_into_a_style_is_charged() {
+    let (mut doc, mut st, queue) = sheet_page("<p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let rules = |n: usize, k: &str| {
+        (0..n)
+            .map(|i| format!(".{k}{i} {{ border: 0 }}"))
+            .collect::<String>()
+    };
+    let s = d.create_element("style").unwrap();
+    let f = d.create_fragment().unwrap();
+    let (t1, t2) = (
+        d.create_text(&rules(40, "a")).unwrap(),
+        d.create_text(&rules(40, "b")).unwrap(),
+    );
+    d.insert_before(f, t1, None).unwrap();
+    d.insert_before(f, t2, None).unwrap();
+    d.insert_before(s, f, None).unwrap();
+    let both = d.st.styles.bytes;
+    assert!(both >= 80 * cost::RULE_COST, "{both}");
+    d.detach(t2);
+    assert!(d.st.styles.bytes < both * 3 / 5, "{}", d.st.styles.bytes);
+    let before = d.st.styles.bytes;
+    let div = d.create_element("div").unwrap();
+    d.set_inner_html(div, &format!("<style>{}</style>", rules(40, "c")))
+        .unwrap();
+    assert!(d.st.styles.bytes >= before + 40 * cost::RULE_COST);
+    let before = d.st.styles.bytes;
+    d.clone_node(div, true).unwrap();
+    assert!(d.st.styles.bytes >= before + 40 * cost::RULE_COST);
+    // A template's content is inert: no sheet.
+    let before = d.st.styles.bytes;
+    let t = d.create_element("template").unwrap();
+    d.set_inner_html(t, &format!("<style>{}</style>", rules(40, "d")))
+        .unwrap();
+    assert_eq!(d.st.styles.bytes, before);
+}
+
+/// Moving shadow hosts (a list re-sort) keeps their shadow `<style>`s priced as the shared
+/// shadow sheet they are: nothing more is charged, and nothing is refused.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn moving_hosts_keeps_their_shadow_styles_shared() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=c></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..200).map(|i| format!(".k{i}{{color:red}}")).collect();
+    let c = d.element_by_id("c").unwrap();
+    let mut hosts = Vec::new();
+    for _ in 0..300 {
+        let h = d.create_element("x-item").unwrap();
+        d.insert_before(c, h, None).unwrap();
+        let root = d.attach_shadow(h, true).unwrap();
+        let s = d.create_element("style").unwrap();
+        d.set_text(s, &css).unwrap();
+        d.insert_before(root, s, None).unwrap();
+        hosts.push(h);
+    }
+    let before = d.st.styles.bytes;
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + (16 << 10);
+    for &h in hosts.iter().rev() {
+        let first = d.first_child(c);
+        d.insert_before(c, h, first).unwrap();
+    }
+    assert_eq!(d.st.styles.bytes, before);
+}
+
+/// A write that makes a `<style>`'s sheet smaller is not refused on a nearly full page.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_shrinking_style_write_is_not_refused_near_the_limit() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css = |n: usize| {
+        (0..n)
+            .map(|i| format!(".k{i}{{color:red}}"))
+            .collect::<String>()
+    };
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let s = d.create_element("style").unwrap();
+    d.insert_before(root, s, None).unwrap();
+    let t = d.create_text(&css(400)).unwrap();
+    d.insert_before(s, t, None).unwrap();
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + 1024;
+    d.st.changes += 1;
+    // The text child's data, as a script shrinks it (setting the element's text makes a new
+    // text node beside the old one first).
+    d.set_text(t, &css(300)).unwrap();
+}
+
+/// `innerHTML` that makes a shadow `<style>` is checked like setting its text: the sheet, its
+/// use and the new list's cascade data must all fit.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_shadow_style_made_by_inner_html_is_checked_whole() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..400).map(|i| format!(".k{i}{{color:red}}")).collect();
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let html = format!("<style>{css}</style>");
+    // Room for the markup and the sheet with 48 KB to spare, not for its use and the new list's
+    // cascade data (about 120 KB): refused.
+    let sheet = cost::shadow_style_cost(css.as_bytes());
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + sheet + (48 << 10);
+    d.st.changes += 1;
+    assert_eq!(d.set_inner_html(root, &html), Err(DomError::HeapExhausted));
+}
+
+/// A `<style>` a script fills in a template's content is inert, as parsed template content is;
+/// cloning the template and putting a copy of its content in the page charges it then.
+#[test]
+fn template_content_styles_are_charged_when_they_join_the_page() {
+    let (mut doc, mut st, queue) = sheet_page("<p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..100).map(|i| format!(".k{i}{{border:0}}")).collect();
+    let t = d.create_element("template").unwrap();
+    let content = d.template_content(t).unwrap();
+    let s = d.create_element("style").unwrap();
+    d.insert_before(content, s, None).unwrap();
+    d.set_text(s, &css).unwrap();
+    assert_eq!(d.st.styles.bytes, 0, "inert");
+    let copy = d.clone_node(t, true).unwrap();
+    let inner = d.template_content(copy).unwrap();
+    let frag = d.clone_node(inner, true).unwrap();
+    let body = d.body().unwrap();
+    d.insert_before(body, frag, None).unwrap();
+    assert!(d.st.styles.bytes >= cost::style_sheet_cost(css.as_bytes()));
+}
+
+/// A shadow `<style>` moved out into the page becomes a page sheet: charged its own sheet and
+/// the document's cascade data, no longer the shared shadow sheet.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_shadow_style_moved_into_the_page_is_a_page_sheet() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div><p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..200).map(|i| format!(".k{i}{{color:red}}")).collect();
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let s = d.create_element("style").unwrap();
+    d.insert_before(root, s, None).unwrap();
+    d.set_text(s, &css).unwrap();
+    let body = d.body().unwrap();
+    d.insert_before(body, s, None).unwrap();
+    assert_eq!(d.st.styles.bytes, cost::style_sheet_cost(css.as_bytes()));
+}

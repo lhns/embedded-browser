@@ -33,6 +33,11 @@ const CASCADE_PLAIN: usize = 185;
 /// A page sheet's own share of the document's cascade: a one-rule sheet of a 24 KB data URL
 /// held 2 KB more linked than constructed.
 const PAGE_SHEET: usize = 2048;
+/// A `<style>` element's sheet, its own share beside its rules: 1 000 script-made `<style>`s in
+/// the head held 0.60 KB each empty, 1.56 KB with one rule and 2.07 KB with two (`measure
+/// page-gap`, wasm32), so a one-rule sheet is charged 1.26 KB and an empty one 0.64 KB (a
+/// library that makes one `<style>` per rule is not charged a linked sheet's 2 KB a rule).
+const STYLE_SHEET: usize = 640;
 /// The least a one-selector, one-declaration rule is charged (tests).
 #[cfg(test)]
 pub(crate) const RULE_COST: usize = SHEET_RULE + SHEET_SELECTOR + SHEET_DECL + CASCADE_PLAIN;
@@ -289,14 +294,35 @@ fn page_cascade(c: CssCounts) -> usize {
     CASCADE_PLAIN * (c.selectors - c.attrs) + CASCADE_SELECTOR * c.attrs
 }
 
-/// A page sheet (`<link>`, `@import`, `<style>`): its rules, the document's cascade data for
-/// its selectors, and an inline sheet's text node.
+/// A page sheet (`<link>`, `@import`, or a parsed `<style>`, `inline`): its rules, the
+/// document's cascade data for its selectors, and an inline sheet's text node.
 pub fn page_sheet_cost(css: &[u8], inline: bool) -> usize {
     let c = css_counts(css);
-    PAGE_SHEET
-        + sheet_rules_cost(css, c)
-        + page_cascade(c)
-        + if inline { STYLE_TEXT * css.len() } else { 0 }
+    let own = match inline {
+        true => STYLE_SHEET + STYLE_TEXT * css.len(),
+        false => PAGE_SHEET,
+    };
+    own + sheet_rules_cost(css, c) + page_cascade(c)
+}
+
+/// A `<style>` a script writes, in the document: its sheet and cascade data, without its text
+/// (charged as text, where all text a script writes is).
+pub(crate) fn style_sheet_cost(css: &[u8]) -> usize {
+    page_sheet_cost(css, true) - STYLE_TEXT * css.len()
+}
+
+/// A `<style>`'s sheet in a shadow tree, without its text and the cascade data (the engine's
+/// lists count it).
+pub(crate) fn shadow_style_cost(css: &[u8]) -> usize {
+    STYLE_SHEET + sheet_rules_cost(css, css_counts(css))
+}
+
+/// What each `<style>` of a shared shadow sheet holds beside it, per shadow root: 300 roots with
+/// one `<style>` of the same text held 3.1 KB a root more for 50 selectors, 7.0 KB for 200 and
+/// 23.3 KB for 800 (`measure page-gap`, wasm32; the sheet itself once): 1.8 KB and 28 B a
+/// selector.
+pub(crate) fn shadow_style_use_cost(css: &[u8]) -> usize {
+    2048 + 32 * css_counts(css).selectors
 }
 
 /// The inline sheets of a parsed document: every `<style>` in it (not in a template), counted

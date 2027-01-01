@@ -34,7 +34,7 @@ css-adopt-s2-cmp.html	2.036	ok	ok
 css-adopt-s2-short.html	1.418	ok	ok
 css-adopt-s8-d1.html	1.361	ok	ok
 css-late-link.html	1.249	ok	ok
-css-late-style.html	0.016	ok	under
+css-late-style.html	1.173	ok	ok
 css-link-s1-d1.html	1.327	ok	ok
 css-link-s1-d12.html	2.442	ok	ok
 css-link-s2-attr.html	1.548	ok	ok
@@ -54,6 +54,7 @@ css-s2-attr.html	1.512	ok	ok
 css-s2-cmp.html	1.600	ok	ok
 css-s2-short.html	1.295	ok	ok
 css-s8-d1.html	1.151	ok	ok
+css-shadow-same.html	1.617	ok	ok
 dashboard	1.278	ok	ok
 dashboard.html	1.078	ok	ok
 desktop-smoke.html	1.144	ok	ok

@@ -202,6 +202,9 @@ pub(crate) struct DomState {
     /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
     pub cssom: std::collections::BTreeMap<NodeId, Owner>,
     pub cssom_bytes: usize,
+    /// The sheets of the `<style>`s scripts wrote, and the parsed ones as their base
+    /// (`styles.rs`).
+    pub styles: super::StyleSheets,
     /// The last rule id given out.
     pub cssom_next: u64,
     /// `document.styleSheets`'s owners in tree order, with the sheet generation and the `tree`
@@ -270,7 +273,8 @@ impl DomState {
             {
                 0
             }
-        } + self.cssom_bytes;
+        } + self.cssom_bytes
+            + self.styles.bytes;
         self.detached + 2 * self.written_connected + self.fresh + sheets
     }
 
@@ -356,6 +360,8 @@ impl DomState {
         }
         self.fresh = 0;
         self.cssom_recount(doc);
+        // A `<style>` that is gone gives its sheet back.
+        self.styles.retain(doc);
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and

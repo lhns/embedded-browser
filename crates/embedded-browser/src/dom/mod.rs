@@ -26,6 +26,7 @@ mod scan;
 #[cfg(feature = "shadow-dom")]
 mod shadow;
 mod state;
+mod styles;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +36,7 @@ pub(crate) use facade::*;
 pub(crate) use hostio::*;
 pub(crate) use scan::*;
 pub(crate) use state::*;
+pub(crate) use styles::*;
 
 use std::collections::HashMap;
 
