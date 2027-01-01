@@ -457,6 +457,22 @@ The bytes did not change (peaks within 0.08 MB of the runs at the old floors); c
 
 The scratchpad copies of the tapes were lost, so both were recorded again exactly as in [Rerun](#rerun) (HA 2026.11.3 at the same digest, `demo:`, 375 `input_boolean`s added for 500; a fresh container bound to 127.0.0.1, removed afterwards). They now live in the Docker volume `eb-ha-tapes` (`/e125`, `/e500`, each `tape` and `tokens.json`). The layout matches `reference.txt` at both sizes. The floors on these tapes (main `54344cb`, composed `store,intl,idb,strips`, native Intl, real Shadow DOM, 0.5 MB steps) are **24.5 MB at 125 entities** (peak / rest 23.28 / 23.07) and **25.5 MB at 500** (24.31 / 23.82): 0.5 MB above the old tapes' 24.0 / 25.0 with the same nodes, hidden and boxes, so a recording difference, not a regression; compare later rows with these. The web-API batch (#192 to #197) left them unchanged (23.27 / 23.05 and 24.31 / 23.84).
 
+## Floors after the root and detached-text refit, 2027-01-01
+
+Roadmap `js-ha-overcharge-refit` (docs/js/budget-gap.md, "Shadow roots and detached text"): `ROOT_WEIGHT` 1 364 → 468 B a shadow root and `DETACHED_LEAF` 240 B (from 460) for detached text and comment nodes. Composed with the real Shadow DOM (`ha-fit-native-intl,ha-fit-shadow-dom`, methods `store,intl,idb,strips`), single runs in 0.1 MB steps, each traced and replayed through ESP-IDF 5.5's TLSF (`tlsf_replay.c`); main's weights built from the same tree for the comparison.
+
+| | entities | smallest passing `page_heap` | TLSF in use max / high-water at it | on the 0.5 MB grid |
+|---|---|---|---|---|
+| main | 125 | 24.6 MB | 23.64 / 24.78 MB | 25.0 |
+| this change | 125 | **24.2 MB** | 23.71 / 24.84 MB | **24.5** |
+| main | 500 | 25.5 MB | 24.73 / 26.00 MB | 25.5 |
+| this change | 500 | **25.0 MB** | 24.73 / 25.94 MB | **25.0** |
+
+- **The bytes are the same** (in use at the peak 23.2 and 24.3 MB); the charge falls. At main's floors the ledger falls 8.32 → 7.86 MB (125) and 8.53 → 8.09 MB (500): the shadow term 0.45 → 0.15 and 0.53 → 0.21 MB, the hidden term 1.08 → 0.84 MB at 125 (detached text and comments no longer charged as elements). The script's charge falls 2.44 → 2.24 and 2.48 → 2.29 MB (detached 0.78 → 0.57 and 0.77 → 0.57). The measured check's `real` is unchanged to 0.02 MB.
+- **Below the floor** the run ends with a refused script write (`page heap exhausted` at `importNode`), 1 refusal and 3 to 8 problems at 24.1 (125) and 24.9 (500), as before.
+- **The P4's 26 MiB `PAGE_HEAP` at 500 entities:** passes, TLSF in use max 24.77 MB and high-water 25.97 MB (main: 24.77 / 25.83). High-waters of single runs move 25.9 to 26.1 MB between caps (25.0 to 26), as in ADR 0030's earlier amendment; the margin outside `page_heap` for holes is the one that amendment sets.
+- **Method note:** `measure`'s cargo build keys a path package by its workspace-relative path, so two trees built into one `CARGO_TARGET_DIR` reuse the first tree's `embedded-browser` when the second's files are older: a comparison of two trees needs a target directory each.
+
 ## Rerun
 
 ```sh

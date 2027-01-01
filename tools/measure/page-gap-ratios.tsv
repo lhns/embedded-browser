@@ -244,6 +244,10 @@ scroll.html	0.678	ok	under
 sh-adopt.html	1.876	ok	ok
 sh-clone.html	1.459	ok	ok
 sh-nested.html	1.932	ok	ok
+sh-root-4200.html	1.589	ok	ok
+sh-root-8300.html	1.582	ok	ok
+sh-rootn-4200.html	1.622	ok	ok
+sh-rootn-8300.html	1.614	ok	ok
 sh-slot.html	1.934	ok	ok
 sh-style.html	1.809	ok	ok
 sh-template.html	1.911	ok	ok
@@ -256,12 +260,16 @@ syn-cloneempty.html	1.110	ok	ok
 syn-clonetext.html	1.102	ok	ok
 syn-clonetext1.html	1.123	ok	ok
 syn-clonews.html	1.347	ok	ok
+syn-dcmt-4200.html	1.091	ok	ok
+syn-dcmt-8300.html	1.087	ok	ok
 syn-detached.html	1.128	ok	ok
 syn-detached4200.html	1.014	ok	ok
 syn-detached8300.html	1.009	ok	ok
 syn-detattr.html	1.138	ok	ok
 syn-dettree.html	1.098	ok	ok
 syn-detwrap.html	1.179	ok	ok
+syn-dtxt-4200.html	1.142	ok	ok
+syn-dtxt-8300.html	1.137	ok	ok
 syn-etext.html	1.891	ok	ok
 syn-flood.html	1.316	ok	ok
 syn-flood1.html	1.678	ok	ok
@@ -281,6 +289,7 @@ syn-run4.html	1.590	ok	ok
 syn-run64.html	1.240	REFUSED	ok
 syn-run8.html	1.519	ok	ok
 syn-spanempty.html	2.062	ok	ok
+syn-tplcache.html	1.063	ok	ok
 syn-words1.html	1.685	ok	ok
 syn-words128.html	1.080	REFUSED	ok
 syn-words16.html	1.241	ok	ok
