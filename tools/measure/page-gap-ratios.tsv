@@ -243,7 +243,9 @@ sbt-table.html	1.395	ok	ok
 scroll.html	0.678	ok	under
 sh-adopt.html	1.876	ok	ok
 sh-clone.html	1.459	ok	ok
+sh-manyadopt.html	1.225	ok	ok
 sh-nested.html	1.932	ok	ok
+sh-onestyle.html	2.253	ok	ok
 sh-root-4200.html	1.589	ok	ok
 sh-root-8300.html	1.582	ok	ok
 sh-rootn-4200.html	1.622	ok	ok
@@ -262,6 +264,7 @@ syn-clonetext1.html	1.123	ok	ok
 syn-clonews.html	1.347	ok	ok
 syn-dcmt-4200.html	1.091	ok	ok
 syn-dcmt-8300.html	1.087	ok	ok
+syn-dcmt-mix.html	1.158	ok	ok
 syn-detached.html	1.128	ok	ok
 syn-detached4200.html	1.014	ok	ok
 syn-detached8300.html	1.009	ok	ok
