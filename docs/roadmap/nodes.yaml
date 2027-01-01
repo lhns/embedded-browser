@@ -1601,9 +1601,9 @@
   title: "Lay out text near the screen"
   track: eng
   kind: feature
-  state: next
+  state: "parked"
   outcome: unrated
-  evidence: ["docs/m1/truncate.md", "docs/m1/heap.md"]
+  evidence: ["PR #225", "docs/m1/truncate.md", "docs/m1/heap.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-cut-after-style]
@@ -1614,15 +1614,15 @@
   folded: []
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
-  notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+  notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it. Planned in docs/m1/lazy-text-layout.md (PR #225) and parked on 2026-12-31: re-measured, the gain is about 0.8 MB at the P4 cut on text-heavy articles and almost nothing on the S3, for about 1000 lines of Blitz fork drift; the estimate's over-charge was the larger lever."
 
 - id: eng-real-bytes-at-cut
   title: "Measure real bytes at the cut"
   track: eng
   kind: feature
-  state: parked
+  state: "parked"
   outcome: unrated
-  evidence: ["docs/m1/truncate.md"]
+  evidence: ["PR #228", "docs/m1/truncate.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-cut-after-style]
@@ -1633,7 +1633,7 @@
   folded: []
   overview: false
   plain: "Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed."
-  notes: "Parked 2026-12-01. The figure is from the shared-budget work's report; no committed write-up yet. Would replace the count-based bound of eng-cut-after-style at the cut."
+  notes: "Parked 2026-12-01. The figure is from the shared-budget work's report; no committed write-up yet. Would replace the count-based bound of eng-cut-after-style at the cut. Tried on 2026-12-31 and refuted: the first cut runs before any layout, so static pages can't learn a ratio; the evidence puts the safe ratio floor at about 1.0; both forms overshot a reveal scenario (a hidden section heavier than the laid-out page), now a guard test on main (PR #228). A safe version needs real bytes per term, which the engine doesn't have."
 
 - id: ci-house-pins-and-cache
   title: "CI pin checks and pinned actions"
@@ -3385,39 +3385,58 @@
   title: "Memory meter misses TLSF headers"
   track: "js"
   kind: "defect"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/js/ha-stock-real-host.md", "PR #106"]
+  evidence: ["PR #226", "docs/js/ha-stock-real-host.md", "PR #106"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-31
+  end: 2027-01-01
   folded: []
   overview: false
   plain: "On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports."
-  notes: "About 0.5 MB on Home Assistant (1 %) plus about 1 MB of fragmentation high-water (PR #97 doc, section on the meter). ha-fit prices it with ESP-IDF's TLSF, the live meter does not. Done when: the meter adds the per-block cost or the page budget accounts for it."
+  notes: "About 0.5 MB on Home Assistant (1 %) plus about 1 MB of fragmentation high-water (PR #97 doc, section on the meter). ha-fit prices it with ESP-IDF's TLSF, the live meter does not. Done when: the meter adds the per-block cost or the page budget accounts for it. Fixed in PR #226: the measured check prices every block with a per-board cost function, ESP-IDF's TLSF model (class rounding for 128 B and up, minimum block, memalign path) plus 2 B, instead of a flat 8 B; the JS meter is not the place, since QuickJS's blocks go through the global allocator. Image pages were under-priced by about 50 KB (32-33 B a block against 8). A drift test checks the count returns to zero. Fragmentation holes stay outside real, provisionally accepted (about 0.3-0.5 MB past the P4 margin at a full page_heap) until H1 measures a board (ADR 0030 amendment)."
 
 - id: "js-shadow-ledger-refit"
   title: "Refit the page memory ledger"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/js/ha-stock-real-host.md", "PR #101", "PR #128", "PR #123"]
+  evidence: ["PR #227", "PR #231", "docs/js/ha-stock-real-host.md", "PR #101", "PR #128", "PR #123"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-shadow-dom-upstream"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-31
+  end: 2027-01-01
+  folded: []
+  overview: false
+  plain: "Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced."
+  notes: "The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Open from PR #101: page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and the 430 B CASCADE_SELECTOR weight was fit on a 150-root page and not measured on real components. Done when: the weights (page sheets per selector, the 430 B) are refitted against measured bytes with shadow DOM on, and the memory gate still passes. PR #128 refit CASCADE_SELECTOR 430 -> 280 B on wasm32 (js-script-text-budget). Left: the page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and CASCADE_LIST (2 KB) was not isolated. Done when: those two are refitted against measured bytes and the memory gate still passes. Measured in PR #227: page style sheets were under-charged (0.65-0.92 of their bytes on Wikipedia, bootstrap, servo, HA's CSS), not over. Refit to per rule, selector, declaration, custom property and byte, with cascade data per selector (attribute selectors apart) and 2 KB a sheet; every real sheet now charges 1.02-1.45x. Cost: bigpage shows 563 instead of 640 KB on the P4 and 123 instead of 152 KB on the S3 (honest: its sheet alone holds 2.8 MB). PR #231 charges the sheet when a script fills a page or shadow <style> (refused past the room), closing a 3.2 MB overshoot on the S3; shared shadow sheets are charged once per text plus a per-use term; HA's floor rises 24.5 to 25.0 MB at 125 entities (24.3 to 24.6 in 0.1 MB steps), 500 stays 25.5."
+
+- id: "js-ha-overcharge-refit"
+  title: "Refit HA's hidden and script charges"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #227"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-shadow-ledger-refit"]
   replaced_by: []
   lane: "host"
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced."
-  notes: "The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Open from PR #101: page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and the 430 B CASCADE_SELECTOR weight was fit on a 150-root page and not measured on real components. Done when: the weights (page sheets per selector, the 430 B) are refitted against measured bytes with shadow DOM on, and the memory gate still passes. PR #128 refit CASCADE_SELECTOR 430 -> 280 B on wasm32 (js-script-text-budget). Left: the page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and CASCADE_LIST (2 KB) was not isolated. Done when: those two are refitted against measured bytes and the memory gate still passes."
+  plain: "Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes."
+  notes: "Found in PR #227: at rest HA's page side is charged 7.61 MB against 5.95 MB real, and sheets plus cascade data are about exact, so the over-charge sits in the hidden-content charge (about 1.08 MB) and the script and facade charges (about 2.06 MB). Refit them against measured bytes on HA and the page-gap sweep, never below 1.0. Done when: HA's floors fall, with no page-gap row below 1.0."
 
 - id: js-intl-listformat-parts
   title: "ListFormat parts with huge lists"
