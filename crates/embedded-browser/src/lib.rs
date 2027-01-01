@@ -83,7 +83,9 @@ pub mod instrument {
     /// Heap attribution (feature `alloc-tag`, docs/m1/heap.md).
     #[cfg(feature = "alloc-tag")]
     pub use crate::{
-        cost::{LedgerTerms, PageCounts, inline_sheets_cost, page_sheet_cost},
+        cost::{
+            LedgerTerms, PageCounts, SLOT_BYTES, inline_sheets_cost, page_sheet_cost, term_costs,
+        },
         engine::CUT_SHORT_ID,
         phase::{Mark, ON_MARK},
         strips::STRIP_ALLOC,
@@ -1082,6 +1084,20 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     #[cfg(feature = "alloc-tag")]
     pub fn measured_bytes(&self) -> Option<(usize, usize)> {
         self.engine.measured_bytes()
+    }
+
+    /// The ledger's terms by name and the script charge's parts, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn charge_split(&self) -> Vec<(&'static str, usize)> {
+        self.engine.charge_split()
+    }
+
+    /// What the page's `hidden` count holds, by kind, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn hidden_kinds(&self) -> Vec<(&'static str, usize, usize)> {
+        self.engine.hidden_kinds()
     }
 
     /// The page budget's terms now, for measurement tools.

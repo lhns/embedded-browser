@@ -324,6 +324,8 @@ mod ledger {
         pub at_alloc_peak: Option<(isize, isize, isize, usize, LedgerTerms, PageCounts)>,
         /// The terms when their total was largest, with the live bytes then.
         pub at_ledger_peak: Option<(LedgerTerms, isize, usize)>,
+        /// The ledger's terms by name then (`Browser::charge_split`).
+        pub split_at_ledger_peak: Vec<(&'static str, usize)>,
     }
 
     thread_local! {
@@ -350,6 +352,7 @@ mod ledger {
                 .is_none_or(|(p, _, _)| t.total() > p.total())
             {
                 s.at_ledger_peak = Some((t, live, js));
+                s.split_at_ledger_peak = b.charge_split();
             }
             if snap.peak - s.last_peak >= 32 << 10 {
                 s.last_peak = snap.peak;
@@ -382,6 +385,13 @@ mod ledger {
             mb(t.crossing2),
         )
     }
+}
+
+fn split_line(v: &[(&'static str, usize)]) -> String {
+    v.iter()
+        .map(|(k, b)| format!("{k}={b}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn trace() -> bool {
@@ -724,8 +734,20 @@ pub fn page(args: &[String]) {
                 mbs(*js as isize),
                 ledger::line(t)
             );
+            println!("ha-fit-split at=ledger-peak {}", split_line(&s.split_at_ledger_peak));
         }
     });
+    println!("ha-fit-split at=rest {}", split_line(&b.charge_split()));
+    let kinds: Vec<String> = b
+        .hidden_kinds()
+        .iter()
+        .map(|(k, n, bytes)| format!("{k}={n}/{bytes}"))
+        .collect();
+    println!(
+        "ha-fit-hidden slot={} {}",
+        embedded_browser::instrument::SLOT_BYTES,
+        kinds.join(" ")
+    );
     let t = b.ledger_terms();
     println!(
         "ha-fit-ledger at=rest live={} js_heap={} {}",

@@ -403,6 +403,26 @@ GEN["css-lists"] = page("", "var b=new CSSStyleSheet();var t='';for(var i=0;i<10
                         "s.replaceSync('.t'+i+'{color:blue}');keep.push(s);var h=document.createElement('x-h');"
                         "c.appendChild(h);h.attachShadow({mode:'open'}).adoptedStyleSheets=[b,s]}")
 
+# Shadow roots and detached text (docs/js/budget-gap.md, "Shadow roots and detached text"): hosts
+# with a root of one element (an adopted shared sheet, and none), and the same element as the
+# host's light child; detached comments and text nodes. Counts either side of a slab doubling.
+for n in (4200, 8300):
+    loop = (f"(function(){{for(var i=0;i<{n // 4};i++){{var h=document.createElement('x-h');"
+            "c.appendChild(h);")
+    GEN[f"sh-root-{n}"] = page("", "var sh=new CSSStyleSheet();sh.replaceSync('.card{display:flex}');" + loop
+                               + "var r=h.attachShadow({mode:'open'});r.adoptedStyleSheets=[sh];"
+                               "r.appendChild(document.createElement('span'))}})()")
+    GEN[f"sh-rootn-{n}"] = page("", loop + "var r=h.attachShadow({mode:'open'});"
+                                "r.appendChild(document.createElement('span'))}})()")
+    GEN[f"syn-dcmt-{n}"] = page("", f"window.k=document.createElement('div');(function(){{for(var i=0;i<{n};i++)"
+                                "k.appendChild(document.createComment('?lit$123456789$'))})()")
+    GEN[f"syn-dtxt-{n}"] = page("", f"window.k=document.createElement('div');(function(){{for(var i=0;i<{n};i++)"
+                                "k.appendChild(document.createTextNode(String.fromCharCode(10)+'  '))})()")
+# A template cache as a template library keeps one: markers, whitespace and elements.
+GEN["syn-tplcache"] = page("", "window.keep=[];(function(){for(var i=0;i<1000;i++){var t=document.createElement("
+                           "'template');t.innerHTML='<div class=card>\\n  <!--?lit$1$-->\\n  <span class=name>"
+                           "<!--?lit$2$--></span>\\n  <!---->\\n</div>\\n';keep.push(t)}})()")
+
 out = pathlib.Path("target/gap")
 out.mkdir(parents=True, exist_ok=True)
 for name, css in LINKED.items():

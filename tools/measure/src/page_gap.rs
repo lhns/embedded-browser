@@ -154,6 +154,14 @@ pub fn run(args: &[String]) {
         println!("page-gap fonts={} glyphs={}", c.fonts, c.glyphs);
         // What the layout bound counted, for fitting its weights (tools/measure/page-gap-shapes.py).
         println!("page-gap counts {c:?}");
+        let split: Vec<String> = (b.charge_split().iter())
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        println!("page-gap split {}", split.join(" "));
+        let kinds: Vec<String> = (b.hidden_kinds().iter())
+            .map(|(k, n, bytes)| format!("{k}={n}/{bytes}"))
+            .collect();
+        println!("page-gap hidden {}", kinds.join(" "));
         println!(
             "page-gap page={} page_heap={heap_mb} nodes={nodes} fixed={} engine_peak={} \
              page_peak={} js_heap={}",

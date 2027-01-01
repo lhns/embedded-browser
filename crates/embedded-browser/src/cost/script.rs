@@ -13,6 +13,21 @@ pub(crate) fn detached_unit() -> usize {
     HIDDEN + 80
 }
 
+/// `detached_unit` for a text or comment node, which has no element data: on wasm32 8 300
+/// detached comments of 15 B held 256 B each beside their wrappers and the slab's spare
+/// slots, text nodes of 3 B 209 B, against 573 B for a `div` (`measure page-gap`,
+/// docs/js/budget-gap.md, "Shadow roots and detached text"). Their text is charged per byte
+/// beside it.
+pub(crate) const DETACHED_LEAF: usize = 240;
+
+/// The unit a detached node of `node`'s kind is charged.
+pub(crate) fn unit_of(node: &Node) -> usize {
+    match node.data {
+        NodeData::Text(_) | NodeData::Comment { .. } => DETACHED_LEAF,
+        _ => detached_unit(),
+    }
+}
+
 /// An attribute's slot in an element's attribute vector (`Attribute` with the allocator's
 /// rounding, and the class list a `class` parses into). Parsed pages' weights include
 /// attributes; a detached element's do not: one attribute on 8 000 detached `div`s held
@@ -40,7 +55,7 @@ pub(crate) fn attr_growth(node: &Node) -> usize {
 /// `detached_unit`, its attribute vector and its Shadow DOM state, without its text and
 /// attribute bytes.
 fn node_unit(node: &Node) -> usize {
-    detached_unit() + ATTR_SLOT * attr_slots(node) + shadow_weight(node)
+    unit_of(node) + ATTR_SLOT * attr_slots(node) + shadow_weight(node)
 }
 
 /// What a text node right after another costs once laid out, beyond its text
