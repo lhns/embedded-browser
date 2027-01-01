@@ -206,6 +206,7 @@ pub fn page(args: &[String]) {
     } else {
         Config::default()
     };
+    let page_heap = config.limits.page_heap;
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let mut fb = vec![0u16; w * h];
     let url = crate::heap_cap::url_of(&page.to_string_lossy());
@@ -235,6 +236,20 @@ pub fn page(args: &[String]) {
                 .iter()
                 .filter(|m| m.contains("refused") || m.contains("out of memory"))
                 .count();
+            // The ledger's charge against the bytes: what the page holds beside the JS heap and
+            // the engine's own runtime, at the end (the flood's nodes stay alive).
+            let (ledger, script) = b.page_charges();
+            let now = alloc::snapshot();
+            eprintln!(
+                "flood-charge ledger={ledger} script={script} page_heap={} js_heap_bytes={} \
+                 live_dom={} live_other={} strips={} nodes={}",
+                page_heap,
+                b.host().heap_bytes().unwrap_or(0),
+                now.live[Cat::Dom as usize],
+                now.live[Cat::Other as usize],
+                now.live[Cat::Strip as usize],
+                b.page_counts().map_or(0, |c| c.nodes),
+            );
             (filled, refused, cut, alloc::snapshot())
         } else {
             let mut b = Browser::new(config, FileNet::default()).with_scripts(FillHost::default());
