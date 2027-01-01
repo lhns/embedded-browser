@@ -83,7 +83,6 @@ impl StyleSheets {
     }
 
     /// Whether a shared sheet of hash `h` is in use.
-    #[cfg(feature = "shadow-dom")]
     pub fn shares(&self, h: u64) -> bool {
         self.refs(h) > 0
     }
@@ -147,13 +146,19 @@ impl StyleSheets {
     /// Forget the `<style>`s that are gone.
     pub fn retain(&mut self, doc: &BaseDocument) {
         let gone: Vec<NodeId> = (self.elems.keys())
-            .filter(|&&id| style_text(doc, id).is_none())
+            .filter(|&&id| !is_style(doc, id))
             .copied()
             .collect();
         for id in gone {
             self.remove(id);
         }
     }
+}
+
+/// Whether `id` is a `<style>` element.
+fn is_style(doc: &BaseDocument, id: NodeId) -> bool {
+    (doc.get_node(id).and_then(Node::element_data))
+        .is_some_and(|e| e.name.local == local_name!("style"))
 }
 
 /// The text of a `<style>` element (its text children), or `None` for any other node.
@@ -221,27 +226,69 @@ impl DomFacade<'_> {
     /// write is done (`style_charged`).
     pub(super) fn style_room(&mut self, writes: Vec<StyleWrite>) -> Result<Vec<Planned>, DomError> {
         let mut grow = 0;
-        let plan: Vec<_> = writes
-            .into_iter()
-            .map(|w| {
-                let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
-                grow += self.st.styles.growth(w.id, key, cost, uses);
-                // A new shadow sheet's list builds cascade data at the next flush, which the
-                // engine's lists charge then: it must fit now too, or the sheet would be made
-                // and its rules left out.
-                #[cfg(feature = "shadow-dom")]
-                if let Key::Shared(h) = key
-                    && !self.st.styles.shares(h)
-                {
-                    grow += cost::cascade_cost(1, cost::count_selectors(w.css.as_bytes()));
-                }
-                (w.id, key, cost, uses)
-            })
-            .collect();
+        let mut plan = Vec::new();
+        for w in writes {
+            // A `<style>` in a template's content is inert, as parsed template content is.
+            if self.in_template(w.at) {
+                continue;
+            }
+            let (key, cost, uses) = sheet_at(self.doc, w.at, &w.css);
+            grow += self.style_growth(Some(w.id), key, cost, uses, &w.css);
+            plan.push((w.id, key, cost, uses));
+        }
         if grow > 0 {
             self.room_for(grow)?;
         }
         Ok(plan)
+    }
+
+    /// What making `id`'s sheet `key`, `cost`, `uses` adds (`None`: a `<style>` not made yet):
+    /// with a new shadow sheet's list, its cascade data, which the engine builds at the next
+    /// flush (it must fit now, or the sheet would be made and its rules left out). Nothing
+    /// when the charge does not grow: a smaller sheet's list replaces the old one's.
+    fn style_growth(
+        &self,
+        id: Option<NodeId>,
+        key: Key,
+        cost: usize,
+        uses: usize,
+        css: &str,
+    ) -> usize {
+        let grow = match id {
+            Some(id) => self.st.styles.growth(id, key, cost, uses),
+            None => match key {
+                Key::Own => cost,
+                Key::Shared(h) if self.st.styles.shares(h) => uses,
+                Key::Shared(_) => cost + uses,
+            },
+        };
+        #[cfg(feature = "shadow-dom")]
+        if grow > 0
+            && let Key::Shared(h) = key
+            && !self.st.styles.shares(h)
+        {
+            return grow + cost::cascade_cost(1, cost::count_selectors(css.as_bytes()));
+        }
+        let _ = css;
+        grow
+    }
+
+    /// What the `<style>`s with `texts`, made at `at` (a parse), add: as `style_room` charges
+    /// them.
+    pub(super) fn style_growth_new<'a>(
+        &self,
+        at: NodeId,
+        texts: impl Iterator<Item = &'a str>,
+    ) -> usize {
+        if self.in_template(at) {
+            return 0;
+        }
+        texts
+            .map(|css| {
+                let (key, cost, uses) = sheet_at(self.doc, at, css);
+                self.style_growth(None, key, cost, uses, css)
+            })
+            .sum()
     }
 
     /// Record what `style_room` found room for, once the write is done.
@@ -263,21 +310,38 @@ impl DomFacade<'_> {
         }
     }
 
-    /// The `<style>`s of the subtrees at `roots`, with their texts, as going to `at`.
+    /// The `<style>`s of the subtrees at `roots`, with their texts, as going to `at`: each
+    /// priced where it is if a shadow root inside the subtree holds it (a moved host's shadow
+    /// `<style>`s stay its shadow tree's), at `at` otherwise.
     pub(super) fn styles_in(&self, roots: &[NodeId], at: NodeId) -> Vec<StyleWrite> {
-        let mut ids = Vec::new();
+        let mut out = Vec::new();
         for &r in roots {
+            let mut ids = Vec::new();
             subtree_ids(self.doc, r, &mut ids);
-        }
-        (ids.into_iter())
-            .filter_map(|id| {
-                Some(StyleWrite {
+            for id in ids {
+                let Some(css) = style_text(self.doc, id) else {
+                    continue;
+                };
+                let mut up = self.doc.get_node(id).and_then(|n| n.parent);
+                let mut own = false;
+                while let Some(p) = up.and_then(|p| self.doc.get_node(p)) {
+                    if p.is_shadow_root() {
+                        own = true;
+                        break;
+                    }
+                    if up == Some(r) {
+                        break;
+                    }
+                    up = p.parent;
+                }
+                out.push(StyleWrite {
                     id,
-                    at,
-                    css: style_text(self.doc, id)?,
-                })
-            })
-            .collect()
+                    at: if own { id } else { at },
+                    css,
+                });
+            }
+        }
+        out
     }
 
     /// A `<style>` parent's text with `text` in place of the child `child` (or added at the end,

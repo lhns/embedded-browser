@@ -482,10 +482,10 @@ impl DomFacade<'_> {
             }])?,
             None => Vec::new(),
         };
-        let sheets: usize = match style_plan.is_empty() && !self.in_template(id) {
-            true => style_blocks(html)
-                .map(|css| sheet_at(self.doc, id, css).1)
-                .sum(),
+        // As `style_room` charges them: the sheet, a shadow sheet's use and a new list's
+        // cascade data.
+        let sheets: usize = match style_plan.is_empty() {
+            true => self.style_growth_new(id, style_blocks(html)),
             false => 0,
         };
         self.room_for_nodes(
