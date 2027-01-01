@@ -322,8 +322,11 @@ impl DomFacade<'_> {
                 let Some(css) = style_text(self.doc, id) else {
                     continue;
                 };
-                let mut up = self.doc.get_node(id).and_then(|n| n.parent);
+                // The moved root itself goes to `at`; below it, walk up to the root.
                 let mut own = false;
+                let mut up = (id != r)
+                    .then(|| self.doc.get_node(id).and_then(|n| n.parent))
+                    .flatten();
                 while let Some(p) = up.and_then(|p| self.doc.get_node(p)) {
                     if p.is_shadow_root() {
                         own = true;

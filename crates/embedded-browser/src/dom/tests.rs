@@ -1073,3 +1073,25 @@ fn template_content_styles_are_charged_when_they_join_the_page() {
     d.insert_before(body, frag, None).unwrap();
     assert!(d.st.styles.bytes >= cost::style_sheet_cost(css.as_bytes()));
 }
+
+/// A shadow `<style>` moved out into the page becomes a page sheet: charged its own sheet and
+/// the document's cascade data, no longer the shared shadow sheet.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_shadow_style_moved_into_the_page_is_a_page_sheet() {
+    let (mut doc, mut st, queue) = sheet_page("<div id=h></div><p id=p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let css: String = (0..200).map(|i| format!(".k{i}{{color:red}}")).collect();
+    let h = d.element_by_id("h").unwrap();
+    let root = d.attach_shadow(h, true).unwrap();
+    let s = d.create_element("style").unwrap();
+    d.insert_before(root, s, None).unwrap();
+    d.set_text(s, &css).unwrap();
+    let body = d.body().unwrap();
+    d.insert_before(body, s, None).unwrap();
+    assert_eq!(d.st.styles.bytes, cost::style_sheet_cost(css.as_bytes()));
+}
