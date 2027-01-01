@@ -257,7 +257,7 @@ flowchart TB
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Cut a too-large page short | ✔ done · unrated | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. |
-| Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
+| Lay out text near the screen | ⏸ parked | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
@@ -321,8 +321,7 @@ flowchart TB
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
-| Memory meter misses TLSF headers | ⚠ open | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. |
-| Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. |
+| Refit HA's hidden and script charges | ○ next | Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes. |
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Arena blocks fill fullest page first | ✖ dead end | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. |
@@ -345,13 +344,11 @@ flowchart TB
 **host**
 
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
-- `eng-lazy-text-layout`: Lay out text near the screen
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
 - `eng-ha-layout-gaps`: Home Assistant layout gaps
-- `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers
-- `js-shadow-ledger-refit`: Refit the page memory ledger
+- `js-ha-overcharge-refit`: Refit HA's hidden and script charges
 - `js-intl-listformat-parts`: ListFormat parts with huge lists
 - `js-intl-capped-number-precision`: Long number text rounds as float
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
@@ -394,12 +391,19 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-30.
+Generated on 2027-01-01.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
+<details><summary><b>Jan 2027</b>: 2 done</summary>
+
+- `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers (✔ fixed). On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports.
+- `js-shadow-ledger-refit`: Refit the page memory ledger (✔ done · unrated). Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced.
+
+</details>
+
 <details><summary><b>Dec 2026</b>: 129 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
@@ -635,9 +639,9 @@ Generated on 2026-12-30.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 7 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 6 next, 8 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 97 nodes (66 done, 1 in progress, 9 next, 8 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 98 nodes (68 done, 1 in progress, 8 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (6 done)
 <!-- END GENERATED: tracks -->
