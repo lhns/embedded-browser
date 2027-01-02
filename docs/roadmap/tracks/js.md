@@ -84,6 +84,7 @@ flowchart TB
     js_defect_style_attribute_stale>"✔ Style attribute<br/>stale after style<br/>writes"]
     js_defect_meter_tlsf_undercount>"✔ Memory meter misses<br/>TLSF headers"]
     js_shadow_ledger_refit["✔ Refit the page<br/>memory ledger"]
+    js_ha_overcharge_refit["✔ Refit HA's hidden<br/>and script charges"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
     js_store["✔ Compiled scripts in<br/>the store"]
@@ -101,7 +102,6 @@ flowchart TB
     js_intl_flash_trim["○ Trim the native Intl<br/>flash size"]
     js_intl_s3["○ Native Intl on the<br/>ESP32-S3"]
     js_get_animations["○ Element<br/>getAnimations for<br/>scripts"]
-    js_ha_overcharge_refit["○ Refit HA's hidden<br/>and script charges"]
     js_intl_listformat_parts["○ ListFormat parts<br/>with huge lists"]
     js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
     js_sweep_old_code["⏸ Sweep old compiled<br/>code at start"]
@@ -194,9 +194,10 @@ flowchart TB
     js_defect_noscript_shown ~~~ js_defect_style_attribute_stale
     js_date_local_time ~~~ js_defect_meter_tlsf_undercount
     js_small_gaps_after_hydration ~~~ js_shadow_ledger_refit
-    js_defect_style_attribute_stale ~~~ js_j1_quickjs_on_p4
+    js_defect_style_attribute_stale ~~~ js_ha_overcharge_refit
     js_defect_meter_tlsf_undercount ~~~ js_j1_quickjs_on_p4
     js_shadow_ledger_refit ~~~ js_j1_quickjs_on_p4
+    js_ha_overcharge_refit ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
     js_j2_bytecode_cache ~~~ js_gc_pause_on_p4
@@ -215,12 +216,12 @@ flowchart TB
     js_store_hw_time ~~~ js_intl_flash_trim
     js_lazy_p4_time ~~~ js_intl_s3
     js_defect_p4_js_stack ~~~ js_get_animations
-    js_intl_flash_trim ~~~ js_ha_overcharge_refit
-    js_intl_s3 ~~~ js_intl_listformat_parts
-    js_get_animations ~~~ js_intl_capped_number_precision
-    js_ha_overcharge_refit ~~~ js_sweep_old_code
+    js_intl_flash_trim ~~~ js_intl_listformat_parts
+    js_intl_s3 ~~~ js_intl_capped_number_precision
+    js_get_animations ~~~ js_sweep_old_code
     js_intl_listformat_parts ~~~ js_object_memory_remaining
     js_intl_capped_number_precision ~~~ js_react_hydration_p4_budget
+    js_sweep_old_code ~~~ js_react_hydration_p4_budget
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -302,6 +303,7 @@ flowchart TB
     js_j2_script_hook --> js_defect_noscript_shown
     js_intl_native --> js_date_local_time
     js_react_hydration --> js_small_gaps_after_hydration
+    js_shadow_ledger_refit --> js_ha_overcharge_refit
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
     js_j1_quickjs_on_p4 --> js_j2_bytecode_cache
@@ -326,12 +328,11 @@ flowchart TB
     js_intl_native --> js_intl_flash_trim
     js_intl_native --> js_intl_s3
     js_web_components --> js_get_animations
-    js_shadow_ledger_refit --> js_ha_overcharge_refit
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_runtime_objects --> js_object_memory_remaining
     js_react_hydration --> js_react_hydration_p4_budget
-    linkStyle 130,141,181 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 131,142,182 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -350,11 +351,11 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak,js_defect_stub_computed_style,js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_small_gaps_after_hydration,js_defect_style_attribute_stale,js_defect_meter_tlsf_undercount succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_react_hydration,js_j2_on_device,js_date_local_time,js_shadow_ledger_refit,js_store unrated
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_react_hydration,js_j2_on_device,js_date_local_time,js_shadow_ledger_refit,js_ha_overcharge_refit,js_store unrated
     class js_template_raw_share,js_missing_web_apis vsucc
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_react_hydration_p4_budget blocked
     class js_ha_real_fit inprog
-    class js_lazy_p4_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_ha_overcharge_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
+    class js_lazy_p4_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_defect_p4_js_stack finding
     class js_sweep_old_code,js_object_memory_remaining parked
 ```
@@ -431,7 +432,7 @@ flowchart TB
 | `js-get-animations` | Element getAnimations for scripts | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #108 |
 | `js-defect-meter-tlsf-undercount` | Memory meter misses TLSF headers | defect | host | done | unrated | 2026-12-31 | 2027-01-01 |  |  |  |  | PR #226; docs/js/ha-stock-real-host.md; PR #106 |
 | `js-shadow-ledger-refit` | Refit the page memory ledger | feature | host | done | unrated | 2026-12-31 | 2027-01-01 | eng-shadow-dom-upstream |  |  |  | PR #227; PR #231; docs/js/ha-stock-real-host.md; PR #101; PR #128; PR #123 |
-| `js-ha-overcharge-refit` | Refit HA's hidden and script charges | feature | host | next | unrated |  |  | js-shadow-ledger-refit |  |  |  | PR #227 |
+| `js-ha-overcharge-refit` | Refit HA's hidden and script charges | feature | host | done | unrated | 2027-01-01 | 2027-01-02 | js-shadow-ledger-refit |  |  |  | PR #233; PR #227 |
 | `js-intl-listformat-parts` | ListFormat parts with huge lists | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 | `js-intl-capped-number-precision` | Long number text rounds as float | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 | `js-arena-block-placement` | Arena blocks fill fullest page first | feature | host | abandoned | dead-end | 2026-12-07 | 2026-12-07 | js-quickjs-arena |  |  |  | PR #109; docs/adr/0022-compact-arenas.md; docs/js/compact-arenas.md |
@@ -534,7 +535,7 @@ flowchart TB
 | `js-get-animations` | Element getAnimations for scripts |  |  | Give elements the getAnimations call that UI libraries use to wait for animations to finish. | Listed as an open item for Home Assistant's frontend. Done when: getAnimations returns an empty list (or real animations) with a test and the HA frontend no longer logs it as missing. |  |  |  |  |
 | `js-defect-meter-tlsf-undercount` | Memory meter misses TLSF headers |  |  | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. | About 0.5 MB on Home Assistant (1 %) plus about 1 MB of fragmentation high-water (PR #97 doc, section on the meter). ha-fit prices it with ESP-IDF's TLSF, the live meter does not. Done when: the meter adds the per-block cost or the page budget accounts for it. Fixed in PR #226: the measured check prices every block with a per-board cost function, ESP-IDF's TLSF model (class rounding for 128 B and up, minimum block, memalign path) plus 2 B, instead of a flat 8 B; the JS meter is not the place, since QuickJS's blocks go through the global allocator. Image pages were under-priced by about 50 KB (32-33 B a block against 8). A drift test checks the count returns to zero. Fragmentation holes stay outside real, provisionally accepted (about 0.3-0.5 MB past the P4 margin at a full page_heap) until H1 measures a board (ADR 0030 amendment). |  |  |  |  |
 | `js-shadow-ledger-refit` | Refit the page memory ledger |  |  | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. | The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Open from PR #101: page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and the 430 B CASCADE_SELECTOR weight was fit on a 150-root page and not measured on real components. Done when: the weights (page sheets per selector, the 430 B) are refitted against measured bytes with shadow DOM on, and the memory gate still passes. PR #128 refit CASCADE_SELECTOR 430 -> 280 B on wasm32 (js-script-text-budget). Left: the page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and CASCADE_LIST (2 KB) was not isolated. Done when: those two are refitted against measured bytes and the memory gate still passes. Measured in PR #227: page style sheets were under-charged (0.65-0.92 of their bytes on Wikipedia, bootstrap, servo, HA's CSS), not over. Refit to per rule, selector, declaration, custom property and byte, with cascade data per selector (attribute selectors apart) and 2 KB a sheet; every real sheet now charges 1.02-1.45x. Cost: bigpage shows 563 instead of 640 KB on the P4 and 123 instead of 152 KB on the S3 (honest: its sheet alone holds 2.8 MB). PR #231 charges the sheet when a script fills a page or shadow <style> (refused past the room), closing a 3.2 MB overshoot on the S3; shared shadow sheets are charged once per text plus a per-use term; HA's floor rises 24.5 to 25.0 MB at 125 entities (24.3 to 24.6 in 0.1 MB steps), 500 stays 25.5. |  |  |  |  |
-| `js-ha-overcharge-refit` | Refit HA's hidden and script charges |  |  | Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes. | Found in PR #227: at rest HA's page side is charged 7.61 MB against 5.95 MB real, and sheets plus cascade data are about exact, so the over-charge sits in the hidden-content charge (about 1.08 MB) and the script and facade charges (about 2.06 MB). Refit them against measured bytes on HA and the page-gap sweep, never below 1.0. Done when: HA's floors fall, with no page-gap row below 1.0. |  |  |  |  |
+| `js-ha-overcharge-refit` | Refit HA's hidden and script charges |  |  | Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes. | Found in PR #227: at rest HA's page side is charged 7.61 MB against 5.95 MB real, and sheets plus cascade data are about exact, so the over-charge sits in the hidden-content charge (about 1.08 MB) and the script and facade charges (about 2.06 MB). Refit them against measured bytes on HA and the page-gap sweep, never below 1.0. Done when: HA's floors fall, with no page-gap row below 1.0. Done in PR #233: measured per term, the hidden charge was only about 0.2 MB over (comments and hidden text over, hidden elements and content shown then hidden under, the latter covered by the measured check with measured_hidden.rs as the guard). Fixed: ROOT_WEIGHT counted cascade data twice (+1024 to +128; a root holds 730-793 B) and detached text and comments get DETACHED_LEAF 240 B. HA floors fall 24.6 to 24.2 MB (125) and 25.5 to 25.0 (500) in 0.1 MB steps; on the 0.5 MB grid 24.5 / 25.0. No page-gap row below 1.0. The rest of the over-charge is the bare-box layout weights (eng-box-weight-refit). |  |  |  |  |
 | `js-intl-listformat-parts` | ListFormat parts with huge lists |  |  | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. | format() builds its text directly and ListFormat walks the iterator, but formatToParts returns two parts per item. Done when: the parts path is bounded (lower cap or a memory charge) with a test. |  |  |  |  |
 | `js-intl-capped-number-precision` | Long number text rounds as float |  |  | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. | A numeric string over 4096 characters or 1000 digits, a BigInt over 4096 digits and hex/octal/binary strings over 1000 digits go through f64, so Intl output differs from V8. Done when: the long path is exact (or fails with a RangeError) and a test shows hex, octal and BigInt strings past the caps no longer go through f64; intl.md lists no such deviation. |  |  |  |  |
 | `js-arena-block-placement` | Arena blocks fill fullest page first | Block placement cannot reduce the slack; it is not pursued. |  | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. | Refuted; written up in docs/js/compact-arenas.md, Block placement: refuted. Fork commits d06cb7c and 79c3fff. Built on the fork branch lhns/quickjs-ng arena-placement (not merged) and measured no change on the Home Assistant yardstick and the J2 corpus: the free slots come from garbage-collection frees after the last allocation, when there is nothing left to place. Home Assistant breakdown: free whole pages in part-used chunks under 12 KB; 1.1-1.4 MB of slack spread thin over about 30 size classes, about 0.8 MB of it in pages at least 25 % used; about 0.33 MB is page headers and rounding. Original note: Follow-up named in ADR 0022; on Tasmota the heap ends 106 KB higher with chunks. PR #127 left about 0.19 MB of evicted bodies as free slots in partly used arenas. |  |  |  |  |
