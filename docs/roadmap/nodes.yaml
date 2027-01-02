@@ -3423,20 +3423,39 @@
   title: "Refit HA's hidden and script charges"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #227"]
+  evidence: ["PR #233", "PR #227"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-shadow-ledger-refit"]
+  replaced_by: []
+  lane: "host"
+  start: 2027-01-01
+  end: 2027-01-02
+  folded: []
+  overview: false
+  plain: "Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes."
+  notes: "Found in PR #227: at rest HA's page side is charged 7.61 MB against 5.95 MB real, and sheets plus cascade data are about exact, so the over-charge sits in the hidden-content charge (about 1.08 MB) and the script and facade charges (about 2.06 MB). Refit them against measured bytes on HA and the page-gap sweep, never below 1.0. Done when: HA's floors fall, with no page-gap row below 1.0. Done in PR #233: measured per term, the hidden charge was only about 0.2 MB over (comments and hidden text over, hidden elements and content shown then hidden under, the latter covered by the measured check with measured_hidden.rs as the guard). Fixed: ROOT_WEIGHT counted cascade data twice (+1024 to +128; a root holds 730-793 B) and detached text and comments get DETACHED_LEAF 240 B. HA floors fall 24.6 to 24.2 MB (125) and 25.5 to 25.0 (500) in 0.1 MB steps; on the 0.5 MB grid 24.5 / 25.0. No page-gap row below 1.0. The rest of the over-charge is the bare-box layout weights (eng-box-weight-refit)."
+
+- id: "eng-box-weight-refit"
+  title: "Refit the bare-box layout weights"
+  track: "eng"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #233"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-ha-overcharge-refit"]
   replaced_by: []
   lane: "host"
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes."
-  notes: "Found in PR #227: at rest HA's page side is charged 7.61 MB against 5.95 MB real, and sheets plus cascade data are about exact, so the over-charge sits in the hidden-content charge (about 1.08 MB) and the script and facade charges (about 2.06 MB). Refit them against measured bytes on HA and the page-gap sweep, never below 1.0. Done when: HA's floors fall, with no page-gap row below 1.0."
+  plain: "Most of what Home Assistant is still estimated above its bytes is in the per-box layout weights; bring them closer to measured bytes."
+  notes: "Found in PR #233: after the root and detached-text refit, HA's remaining over-charge sits in BOX and INLINE on bare boxes. Refit against measured bytes on HA and the page-gap sweep, never below 1.0 for any shape; keep the reveal guard (#228) and measured_hidden.rs green. Done when: HA's floors fall with no page-gap row below 1.0."
 
 - id: js-intl-listformat-parts
   title: "ListFormat parts with huge lists"

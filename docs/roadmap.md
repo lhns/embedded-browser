@@ -266,6 +266,7 @@ flowchart TB
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
+| Refit the bare-box layout weights | ○ next | Most of what Home Assistant is still estimated above its bytes is in the per-box layout weights; bring them closer to measured bytes. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
 | Show AVIF images | ⏸ parked | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. |
@@ -321,7 +322,6 @@ flowchart TB
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
-| Refit HA's hidden and script charges | ○ next | Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes. |
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Arena blocks fill fullest page first | ✖ dead end | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. |
@@ -348,7 +348,7 @@ flowchart TB
 - `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
 - `eng-ha-layout-gaps`: Home Assistant layout gaps
-- `js-ha-overcharge-refit`: Refit HA's hidden and script charges
+- `eng-box-weight-refit`: Refit the bare-box layout weights
 - `js-intl-listformat-parts`: ListFormat parts with huge lists
 - `js-intl-capped-number-precision`: Long number text rounds as float
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
@@ -391,16 +391,17 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2027-01-01.
+Generated on 2027-01-02.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Jan 2027</b>: 2 done</summary>
+<details><summary><b>Jan 2027</b>: 3 done</summary>
 
 - `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers (✔ fixed). On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports.
 - `js-shadow-ledger-refit`: Refit the page memory ledger (✔ done · unrated). Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced.
+- `js-ha-overcharge-refit`: Refit HA's hidden and script charges (✔ done · unrated). Home Assistant's page is estimated 1.6 MB above what it holds, outside its style sheets; bring those charges closer to their bytes.
 
 </details>
 
@@ -639,9 +640,9 @@ Generated on 2027-01-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 6 next, 8 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 91 nodes (74 done, 1 in progress, 7 next, 8 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 98 nodes (68 done, 1 in progress, 8 next, 8 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 98 nodes (69 done, 1 in progress, 7 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (6 done)
 <!-- END GENERATED: tracks -->
