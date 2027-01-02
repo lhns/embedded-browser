@@ -1187,14 +1187,17 @@ pub(crate) fn fresh_anon(doc: &BaseDocument, root: NodeId) -> usize {
 /// allocator's header and rounding.
 #[cfg(feature = "shadow-dom")]
 pub(crate) const BOX_WEIGHT: usize = size_of::<blitz_dom::shadow::ShadowData>() + 16;
-/// A root's own data (its `AuthorStyles`, three lists, the mode) and an estimate of the
-/// cascade data it builds for its sheets: not a measurement (the board's heap run decides).
+/// A root's own data (its `AuthorStyles`, three lists, the mode) and 128 B beside it. Its
+/// cascade data is charged per distinct sheet list (`cascade_cost`). On wasm32 a root with
+/// one element, against the same element as the host's light child, held 730 B (no sheet) and
+/// 793 B (an adopted shared sheet) at a slab doubling, charged 848 with the node's `HIDDEN`
+/// (`measure page-gap`, docs/js/budget-gap.md, "Shadow roots and detached text").
 #[cfg(feature = "shadow-dom")]
 pub(super) const ROOT_WEIGHT: usize = size_of::<
     style::author_styles::AuthorStyles<style::stylesheets::DocumentStyleSheet>,
 >() + 3 * 24
     + 16
-    + 1024;
+    + 128;
 
 /// What Shadow DOM state holds beside the node slot (which `SLOT` counts), for the ledger.
 #[cfg(feature = "shadow-dom")]
@@ -1470,6 +1473,108 @@ pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
     }
     c
 }
+
+/// `cost_of`'s terms by name, for measurement tools.
+#[doc(hidden)]
+#[cfg(feature = "alloc-tag")]
+pub fn term_costs(c: &PageCounts) -> Vec<(&'static str, usize)> {
+    vec![
+        ("hidden", HIDDEN * c.hidden),
+        ("inline", INLINE * c.inline),
+        ("boxes", BOX * c.boxes),
+        ("pseudos", PSEUDO * c.pseudos),
+        ("ws_text", WS_TEXT_NODE * c.ws_text_nodes),
+        ("hidden_styled", HIDDEN_STYLED * c.hidden_styled),
+        ("editors", EDITOR * c.editors),
+        ("list_items", LIST_ITEM * c.list_items),
+        ("text", TEXT * c.text + DRAWN * c.text.min(DRAWN_UP_TO)),
+        ("shadow", c.shadow),
+        ("longest_block", LONGEST_BLOCK * c.longest_block),
+        ("long_lines", LONG_LINE * c.long_lines),
+        (
+            "glyphs",
+            if c.glyphs > 0 {
+                RASTER + GLYPH * c.glyphs
+            } else {
+                0
+            },
+        ),
+        ("text_after_text", TEXT_AFTER_TEXT * c.text_after_text),
+        ("ws_after_text", WS_AFTER_TEXT * c.ws_after_text),
+        ("anon_blocks", ANON_BLOCK * c.anon_blocks),
+        ("svg", c.svg.saturating_add(c.svg_xml)),
+    ]
+}
+
+/// What `hidden` counts, by kind: (kind, nodes, their text or attribute bytes), for
+/// measurement tools. Kinds: `document`, `shadow_root`, `comment`, `text` (below a hidden
+/// element), `el_none` (itself `display: none`), `el_below` (below one, or unstyled).
+#[doc(hidden)]
+#[cfg(feature = "alloc-tag")]
+pub fn hidden_kinds(doc: &BaseDocument) -> Vec<(&'static str, usize, usize)> {
+    let ids = hidden_ids(doc);
+    HIDDEN_KINDS
+        .iter()
+        .zip(ids)
+        .map(|(k, ids)| {
+            let bytes = (ids.iter().filter_map(|&i| doc.get_node(i)))
+                .map(|n| match &n.data {
+                    NodeData::Comment { contents } => contents.len(),
+                    NodeData::Text(t) => t.content.len(),
+                    _ => crate::dom::attr_bytes(n),
+                })
+                .sum();
+            (*k, ids.len(), bytes)
+        })
+        .collect()
+}
+
+#[cfg(feature = "alloc-tag")]
+const HIDDEN_KINDS: [&str; 6] = [
+    "document",
+    "shadow_root",
+    "comment",
+    "text",
+    "el_none",
+    "el_below",
+];
+
+/// The nodes `hidden` counts, by `HIDDEN_KINDS`.
+#[cfg(feature = "alloc-tag")]
+fn hidden_ids(doc: &BaseDocument) -> [Vec<NodeId>; 6] {
+    let mut out: [Vec<NodeId>; 6] = Default::default();
+    let mut last = (0, 0);
+    let f = |n: &Node, c: &PageCounts| {
+        if c.hidden > last.0 {
+            #[cfg(feature = "shadow-dom")]
+            let root = n.is_shadow_root();
+            #[cfg(not(feature = "shadow-dom"))]
+            let root = false;
+            let k = match &n.data {
+                NodeData::Document(_) => 0,
+                _ if root => 1,
+                NodeData::Comment { .. } => 2,
+                NodeData::Text(_) => 3,
+                _ if c.hidden_styled > last.1 => 4,
+                _ => 5,
+            };
+            out[k].push(n.id);
+        }
+        last = (c.hidden, c.hidden_styled);
+        true
+    };
+    if has_shadow_state(doc) {
+        walk_in::<true, false>(doc, None, None, f);
+    } else {
+        walk_in::<false, false>(doc, None, None, f);
+    }
+    out
+}
+
+/// A node slot's size, for measurement tools.
+#[doc(hidden)]
+#[cfg(feature = "alloc-tag")]
+pub const SLOT_BYTES: usize = SLOT;
 
 /// Shadow DOM state of a page, for measurement tools (`ha-fit`, docs/js/ha-fit.md).
 #[doc(hidden)]

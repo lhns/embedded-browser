@@ -1222,7 +1222,7 @@ impl Dom for DomFacade<'_> {
 
     fn create_text(&mut self, text: &str) -> Result<NodeHandle, DomError> {
         self.check_len(text)?;
-        self.room_for_nodes(1, cost::detached_unit() + 2 * text.len())?;
+        self.room_for_nodes(1, cost::DETACHED_LEAF + 2 * text.len())?;
         let id = self.doc.mutate().create_text_node(text);
         self.created(id);
         Ok(handle(id))
@@ -1230,7 +1230,7 @@ impl Dom for DomFacade<'_> {
 
     fn create_comment(&mut self, text: &str) -> Result<NodeHandle, DomError> {
         self.check_len(text)?;
-        self.room_for_nodes(1, cost::detached_unit() + 2 * text.len())?;
+        self.room_for_nodes(1, cost::DETACHED_LEAF + 2 * text.len())?;
         let id = self.doc.mutate().create_comment_node(text);
         self.created(id);
         Ok(handle(id))

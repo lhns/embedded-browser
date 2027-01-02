@@ -751,6 +751,56 @@ impl Engine {
         (self.ledger, self.js.dom.charge())
     }
 
+    /// The ledger's layout terms by name (`cost::term_costs` of the page's counts, the slab)
+    /// and the script charge's parts, for measurement tools.
+    #[cfg(feature = "alloc-tag")]
+    pub fn charge_split(&self) -> Vec<(&'static str, usize)> {
+        let Some(doc) = self.doc.as_ref() else {
+            return Vec::new();
+        };
+        let st = &self.js.dom;
+        let mut v = crate::cost::term_costs(&crate::cost::page_counts(doc));
+        v.push((
+            "slab",
+            crate::cost::slab_cost(st.parsed + st.slab_extra, st.parsed, doc),
+        ));
+        let mut detached_nodes = 0;
+        for &r in &st.roots {
+            let mut stack = vec![r];
+            while let Some(id) = stack.pop() {
+                if let Some(n) = doc.get_node(id) {
+                    detached_nodes += 1;
+                    crate::dom::push_children(doc, n, &mut stack);
+                }
+            }
+        }
+        v.extend([
+            ("s.detached", st.detached),
+            ("s.detached_roots", st.roots.len()),
+            ("s.detached_nodes", detached_nodes),
+            ("s.written2", 2 * st.written_connected),
+            ("s.written_nodes", st.written.len()),
+            ("s.fresh", st.fresh),
+            ("s.cssom", st.cssom_bytes),
+            ("s.styles", st.styles.bytes),
+            ("s.slots_total", doc.tree().len()),
+        ]);
+        #[cfg(feature = "shadow-dom")]
+        v.extend([
+            ("s.sheets", st.sheet_bytes),
+            ("s.shadow_styles", st.shadow_styles),
+        ]);
+        v
+    }
+
+    /// `cost::hidden_kinds` of the page, for measurement tools.
+    #[cfg(feature = "alloc-tag")]
+    pub fn hidden_kinds(&self) -> Vec<(&'static str, usize, usize)> {
+        self.doc
+            .as_ref()
+            .map_or(Vec::new(), crate::cost::hidden_kinds)
+    }
+
     /// The ledger's terms now, for measurement tools (feature `alloc-tag`).
     #[cfg(feature = "alloc-tag")]
     pub fn ledger_terms(&self) -> crate::cost::LedgerTerms {

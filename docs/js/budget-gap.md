@@ -406,3 +406,39 @@ Upper bounds over the synthetic sheets (1 to 8 selectors a rule, 1 to 12 declara
 
 - **Closed: `<style>`s a script fills**, in the page or in a shadow tree, were charged their text only (Home Assistant's theme styles: 0.27 MB held, 0.02 MB charged; on the S3 tier a script that filled a `<style>` with bigpage's 201 KB of CSS peaked at 5.70 MB against 2.5 MB). Blitz parses a `<style>`'s sheet when its text changes or it is built (a clone, a parse), connected or not, and keeps it while the element lives. So the facade charges the sheet at the write (`dom/styles.rs`): its text, a text child or that child's data, a fragment of text, `innerHTML` (not into a template's inert content), a clone, or a `<style>` that moves (priced where it goes), refused past the room as `replaceSync` is; a removed text child gives its share back at once. The sheet is charged without its text, which is charged as all text a script writes is. In a shadow tree one sheet per distinct text, as the engine shares it, and per `<style>` what its root holds beside the shared sheet (2 KB and 32 B a selector: 300 roots with the same `<style>` held 3.1 KB a root more for 50 selectors, 7.0 KB for 200, 23.3 KB for 800; page-gap row `css-shadow-same`). A parsed `<style>` is seeded with the parse's charge, so moving it charges nothing again. A `<style>` element's own share is 640 B (`STYLE_SHEET`; 1 000 script-made `<style>`s held 0.60 KB each empty, 1.56 KB with one rule), not a linked sheet's 2 KB, so a library that makes one `<style>` per rule is not starved. The charge is part of the scripts' (`DomState::charge`) and follows the element: a removed `<style>` keeps it while the element lives, and the recount after it is freed gives it back.
 - `CSS_RESERVE` rises 1.25 → 2 MB: Wikipedia's sheets are charged about 1.85 MB now, and a linked sheet past the room is refused whole (an unstyled page). Pages with a `<link>` parse 0.75 MB less while it is out; no gate page has one.
+
+## Shadow roots and detached text (2027-01-01)
+
+Roadmap `js-ha-overcharge-refit`. Home Assistant's floors sat 0.3 to 0.5 MB above its bytes after the sheet refit; the terms below were the over-charged ones. Measured on wasm32 (`measure page-gap`, a page with N hosts each holding one element, against the same element as the host's light child, counts either side of a slab doubling; `tools/measure/page-gap-shapes.py` carries the shapes). `measure page-gap` now prints the ledger's terms by name and what `hidden` counts, by kind.
+
+### A shadow root
+
+| | measured | charged before | charged now |
+|---|---|---|---|
+| a root with one element, beside the element as a light child | 793 B with an adopted shared sheet, 729 to 732 B with none (the node slot's 144 B slab doubling is in it) | 1 787 B (`HIDDEN` 380 + `ROOT_WEIGHT` 1 364 + 43) | about 890 B (`ROOT_WEIGHT` 468) |
+
+`ROOT_WEIGHT` was its own data plus 1 024 B for cascade data; that data is charged per distinct sheet list (`cascade_cost`) since the sheet refit, so the 1 024 charged it twice. Now +128 B. A root with a sheet list of its own (`rootl`, `rootsl`) is still above its bytes: 1.5 to 1.8 times.
+
+### Detached text and comments
+
+A detached node was charged `detached_unit` (`HIDDEN` + 80 = 460 B), an element's. A text or comment node has no element data: 8 300 detached comments of 15 B held 544 to 555 B each beside the text charge, text nodes of 3 B 499 to 508 B, against a detached `div` at 774 to 786 B (charged 783 to 790). `DETACHED_LEAF`, 240 B, prices the text and comment kinds (`cost::script::unit_of`), the text beside it per byte as before. Charged now about 570 to 600 B for a node of these sizes against 813 to 820: `syn-dcmt` falls from 1.49 to 1.09 and `syn-dtxt` from 1.58 to 1.14 (8 300 nodes); `syn-tplcache` (1 000 template fragments of markers, whitespace and elements) is 1.06.
+
+### What stays under-counted
+
+The hidden term charges `HIDDEN`, 380 B, for every node a hidden subtree holds. Measured:
+
+| hidden node | measured | charged |
+|---|---|---|
+| a comment, or a comment a script made | 343 to 351 B | 380 |
+| a text node below a hidden element | 487 to 496 B | 380 |
+| a hidden element (`display: none` itself, or below one) | 575 to 584 B | 380 |
+| an element shown, laid out, then hidden by a script | about 1.72 KB | 380 |
+
+The last two are under-counts of 1.5 to 4.5 times. They are accepted as covered by the measured check (ADR 0030, amendment 2027-01-01): the check prices what the page holds, so a page of them is refused or cut at `page_heap` whatever the estimate said, with a cost in the order of reflows rather than in a crash. `crates/embedded-browser-js/tests/measured_hidden.rs` is the guard: it shows then hides rows under a hard cap and requires that the page stays within `page_heap` and the fixed part. The estimate stays tight where it is the only check: the time before the first measured point.
+
+### Gates
+
+- **page-gap:** no page below 1.0 or below its floor in the gate's file; the new shapes are recorded: `sh-root-*` 1.58 to 1.59 (from about 1.88 on main's weights), `sh-rootn-*` 1.61 to 1.62 (from 1.93), `syn-dcmt-*` 1.09, `syn-dtxt-*` 1.14, `syn-tplcache` 1.06. 96 pages that main over-charged fall (up to 0.24: `sbd-style` 1.85 to 1.61, `an-hidden` 1.53 to 1.38, `sh-nested` 1.93 to 1.79); the lowest ratios are the rows already recorded as under (`tx-*`, `scroll`). Only the new rows were added to the ratios file: the floors of the others stay at main's recorded values, which sit at 1.0 or below for every page that matters to the gate.
+- **Thin-margin shapes (recorded at the sweep):** `sh-manyadopt` (300 roots each adopting the same 30 sheets) 1.23, `sh-onestyle` (300 roots with one `<style>` each) 2.25, `syn-dcmt-mix` (comments of 9 to 16 B and 50 texts of 2 to 5 KB) 1.16. None reads below 1.0, so no weight moved and Home Assistant was not rerun.
+- **heap-cap:** all rows pass. The node flood (detached nodes until a `RangeError`, then a `:hover` reveal) peaks higher, since its detached nodes are charged less: engine heap 6.79 to 8.17 MB (cap 12) and on the S3 config 1.69 to 2.05 MB (cap 4), the script reaching 1.86 MB before the reveal (from 1.75). Against `page_heap` (the engine peak is the bytes the page held above the engine's base, strips apart): 8.17 MiB against the P4's 9 MiB, 2.05 MiB against the S3's 2 MiB, each with `DOC_FIXED`'s 0.5 MiB beside it; before the refit 6.79 and 1.69 MiB. The engine peak is not the page's bytes: it holds the JS heap and the runtime, and leaves out the strip cache. The page's own bytes are far below `page_heap`: `measure page-gap` on the flood page at the same `page_heap` (9 and 2 MB) gives the ledger 1.15 and 1.21 times the real bytes (P4: 7.04 charged against 6.12 MB; S3: 0.99 against 0.82 MB, JS heap excluded), and 1.08 with the room opened to the node cap. So no weight moves: the divs and their text children are charged at or above their bytes on both configs. The flood stops at the ledger (`script write refused, page heap exhausted`, 7 185 and 917 nodes): `heap-cap` wires no heap hooks, so the measured check does not run there. On the P4 the page is then cut at the reveal of the 1 000 paragraphs, by the estimate. `heap-cap-script` prints the run's charges on stderr (`flood-charge`).
+- **Home Assistant:** `docs/js/ha-fit.md`, "Floors after the root and detached-text refit".
